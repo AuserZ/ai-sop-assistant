@@ -3,7 +3,8 @@ import { runInNewContext } from "node:vm";
 import { z } from "zod";
 
 export const chatWorkflowId = "sop-s11-chat-v1";
-export const chatWorkflowVersion = "s11-chat-v1";
+export const chatWorkflowPath = "chat-orchestration";
+export const chatWorkflowVersion = "chat-orchestration";
 export const chatCallbackPurposes = ["claim", "retrieve", "generate", "validate", "fail"] as const;
 export type ChatCallbackPurpose = (typeof chatCallbackPurposes)[number];
 
@@ -30,7 +31,7 @@ export const chatDispatchClaims = z.object({
   iss: z.literal("sop-app"),
   aud: z.literal("sop-n8n"),
   purpose: z.literal("dispatch"),
-  path: z.literal("/webhook/sop-s11-chat-v1"),
+  path: z.literal("/webhook/chat-orchestration"),
 }).strict();
 export type ChatDispatchClaims = z.infer<typeof chatDispatchClaims>;
 

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { ingestionCallbackClaims } from "../../src/server/jobs/contracts";
+import { ingestionCallbackClaims, ingestionWorkflowVersion } from "../../src/server/jobs/contracts";
 import {
   evaluateWorkflowCondition,
   ingestionCallbackFromWorkflow,
@@ -14,12 +14,12 @@ function dispatchPayload() {
   const dispatchNonce = randomUUID();
   return {
     v: 1,
-    workflow: "s05-ingestion-v1",
+    workflow: ingestionWorkflowVersion,
     purpose: "dispatch",
     iss: "sop-app",
     aud: "sop-n8n",
     method: "POST",
-    path: "/webhook/sop-s05-ingestion-v1",
+    path: "/webhook/document-ingestion",
     jobId: randomUUID(),
     documentId: randomUUID(),
     sourceSha256: "a".repeat(64),
@@ -66,7 +66,7 @@ describe("D3/ADR08 exported S05 ingestion n8n workflow contract", () => {
     expect(ingress.parameters).toMatchObject({
       httpMethod: "POST",
       authentication: "jwtAuth",
-      path: "sop-s05-ingestion-v1",
+      path: "document-ingestion",
       responseMode: "onReceived",
     });
     expect(ingress.credentials?.jwtAuth.id).toBe("sop-s03-dispatch-v1");

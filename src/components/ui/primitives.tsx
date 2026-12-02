@@ -1,11 +1,12 @@
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from "react";
 import { Loader2 } from "lucide-react";
+import { PixelBrandIcon } from "./pixel-icons";
 
 export type ButtonVariant = "primary" | "secondary" | "destructive" | "ghost";
 export type ButtonSize = "default" | "sm" | "compact" | "icon";
 
 const buttonBaseClassName =
-  "cp-control inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-[var(--radius-sm)] py-2 font-medium leading-5 select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4ed8] disabled:cursor-not-allowed disabled:opacity-50";
+  "cp-control inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-none py-2 font-semibold leading-5 select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50";
 
 export const buttonSizeClassNames: Readonly<Record<ButtonSize, string>> = {
   default: "px-4 text-sm",
@@ -15,10 +16,10 @@ export const buttonSizeClassNames: Readonly<Record<ButtonSize, string>> = {
 };
 
 export const buttonVariantClassNames: Readonly<Record<ButtonVariant, string>> = {
-  primary: `${buttonBaseClassName} border border-transparent bg-[#1d4ed8] text-white shadow-[0_1px_1px_rgba(15,23,42,0.08)] hover:bg-[#1e40af]`,
-  secondary: `${buttonBaseClassName} border border-[#cbd5e1] bg-white text-[#0f172a] shadow-[var(--shadow-surface)] hover:border-[#94a3b8] hover:bg-[#f8fafc]`,
-  destructive: `${buttonBaseClassName} border border-[#991b1b] bg-[#991b1b] text-white shadow-[0_1px_1px_rgba(15,23,42,0.08)] hover:bg-[#7f1d1d] focus-visible:outline-[#991b1b]`,
-  ghost: `${buttonBaseClassName} border border-transparent bg-transparent text-[#0f172a] hover:bg-[#f1f5f9]`,
+  primary: `${buttonBaseClassName} border border-border bg-primary text-primary-foreground hover:bg-[#262626]`,
+  secondary: `${buttonBaseClassName} border border-border bg-card text-foreground hover:bg-muted`,
+  destructive: `${buttonBaseClassName} border border-[#991b1b] bg-destructive text-white hover:bg-[#b91c1c] focus-visible:outline-destructive`,
+  ghost: `${buttonBaseClassName} border border-transparent bg-transparent text-foreground hover:border-hairline hover:bg-muted`,
 };
 
 export function buttonClass(
@@ -31,10 +32,10 @@ export function buttonClass(
 }
 
 export const inputFieldClassName =
-  "cp-control min-h-11 w-full min-w-0 rounded-[var(--radius-md)] border border-[#cbd5e1] bg-white px-3 py-2 text-sm text-[#0f172a] placeholder:text-[#64748b] hover:border-[#94a3b8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4ed8] aria-[invalid=true]:border-[#991b1b] disabled:cursor-not-allowed disabled:bg-[#f1f5f9] disabled:text-[#64748b]";
+  "cp-control min-h-11 w-full min-w-0 rounded-none border border-input bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-[invalid=true]:border-destructive disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground";
 
 export const textLinkBaseClassName =
-  "cp-control min-h-11 cursor-pointer items-center gap-1.5 text-sm font-medium text-[#1d4ed8] underline underline-offset-4 hover:text-[#1e40af] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4ed8]";
+  "cp-control min-h-11 cursor-pointer items-center gap-1.5 text-sm font-semibold text-foreground underline decoration-vermilion underline-offset-4 hover:text-vermilion focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 export const textLinkClassName = `inline-flex ${textLinkBaseClassName}`;
 
@@ -64,7 +65,7 @@ export function Button({
       aria-busy={loading || undefined}
       className={buttonClass(variant, size, className)}
     >
-      {loading && <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.5} aria-hidden="true" />}
+      {loading && <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.75} aria-hidden="true" />}
       <span>{loading && loadingLabel ? loadingLabel : children}</span>
     </button>
   );
@@ -89,15 +90,30 @@ export const statusToneStyles: Readonly<Record<StatusTone, string>> = {
   pending: "border-[#fde68a] bg-[#fffbeb] text-[#92400e]",
   processing: "border-[#bfdbfe] bg-[#eff6ff] text-[#1e40af]",
   danger: "border-[#fecaca] bg-[#fef2f2] text-[#991b1b]",
-  neutral: "border-[#cbd5e1] bg-[#f1f5f9] text-[#0f172a]",
+  neutral: "border-[#e4e2db] bg-[#f3f2ee] text-[#4b5563]",
+};
+
+const statusDotColors: Readonly<Record<StatusTone, string>> = {
+  active: "bg-[#15803d]",
+  pending: "bg-[#d97706]",
+  processing: "bg-[#1d4ed8]",
+  danger: "bg-[#dc2626]",
+  neutral: "bg-[#6b7280]",
 };
 
 export function resolveStatusTone(status: string): StatusTone {
   const normalized = status.trim().toUpperCase();
-  if (normalized === "ACTIVE" || normalized === "APPROVED" || normalized === "COMPLETED") {
+  if (normalized === "ACTIVE" || normalized === "APPROVED" || normalized === "COMPLETED" || normalized === "PUBLISHED") {
     return "active";
   }
-  if (normalized === "PENDING_VERIFICATION" || normalized === "INVITED" || normalized === "PENDING" || normalized === "WARNING") {
+  if (
+    normalized === "PENDING_VERIFICATION" ||
+    normalized === "INVITED" ||
+    normalized === "PENDING" ||
+    normalized === "REVIEW" ||
+    normalized === "DRAFT" ||
+    normalized === "WARNING"
+  ) {
     return "pending";
   }
   if (normalized === "PROCESSING" || normalized === "UPLOADED" || normalized === "QUEUED" || normalized === "RUNNING" || normalized === "INFO") {
@@ -123,9 +139,10 @@ export function StatusBadge({ label, tone, testId, className }: StatusBadgeProps
     <span
       data-testid={testId}
       data-status-tone={resolvedTone}
-      className={`inline-flex items-center rounded-[var(--radius-sm)] border px-2 py-0.5 text-xs font-semibold leading-5 ${statusToneStyles[resolvedTone]}${className ? ` ${className}` : ""}`}
+      className={`inline-flex items-center gap-1.5 rounded-none border px-2 py-0.5 text-xs font-semibold leading-5 ${statusToneStyles[resolvedTone]}${className ? ` ${className}` : ""}`}
     >
-      {resolvedLabel}
+      <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 ${statusDotColors[resolvedTone]}`} />
+      <span>{resolvedLabel}</span>
     </span>
   );
 }
@@ -145,7 +162,7 @@ export function SurfaceCard({
     <section
       aria-label={ariaLabel}
       aria-labelledby={ariaLabelledBy}
-      className={`rounded-[var(--radius-lg)] border border-[#e2e8f0] bg-white p-4 shadow-[var(--shadow-surface)] sm:p-6${className ? ` ${className}` : ""}`}
+      className={`rounded-none border border-hairline bg-card p-5 sm:p-6${className ? ` ${className}` : ""}`}
     >
       {children}
     </section>
@@ -155,20 +172,16 @@ export function SurfaceCard({
 export function BrandMark({ compact = false }: { compact?: boolean }) {
   return (
     <div className="flex min-w-0 items-center gap-2.5">
-      <span
-        aria-hidden="true"
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-[#1d4ed8] text-white"
-      >
-        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.75">
-          <path d="M7 3.75h7.5L19.25 8.5V20.25H7V3.75Z" strokeLinejoin="round" />
-          <path d="M14.25 3.75V8.75H19.25" strokeLinejoin="round" />
-          <path d="M10 13.75 11.75 15.5 15.75 11.5" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      </span>
+      <PixelBrandIcon className={compact ? "h-7 w-7 shrink-0" : "h-9 w-9 shrink-0"} />
       <div className="min-w-0">
-        <span className={`block truncate font-semibold tracking-tight text-[#0f172a] ${compact ? "text-sm" : "text-sm"}`}>
+        <span className="block truncate font-sans text-sm font-bold tracking-tight text-foreground">
           AI SOP Assistant
         </span>
+        {!compact && (
+          <span className="block truncate text-[11px] text-muted-foreground">
+            Your Company
+          </span>
+        )}
       </div>
     </div>
   );

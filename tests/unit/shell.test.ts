@@ -7,6 +7,7 @@ import {
   resolveActiveMenu,
 } from "../../src/components/layout/navigation";
 import {
+  BrandMark,
   buttonClass,
   resolveStatusTone,
   StatusBadge,
@@ -19,13 +20,14 @@ import {
 
 const emojiPattern = /\p{Extended_Pictographic}/u;
 
-describe("S13 responsive three-menu navigation & Clinical Precision primitives (C1/D1/D5/U1/U4, ADR 20)", () => {
-  it("returns strictly 3 top-level menus for ADMIN and 2 menus for STAFF with no 4th menu", () => {
+describe("Editorial responsive navigation RBAC & UI primitives (C1/D1/D5/U1/U4, ADR 20)", () => {
+  it("shows Chat, SOP Documents, SOP Drafting, and User Management for ADMIN and strictly hides SOP Drafting and User Management from STAFF", () => {
     const adminItems = getNavigationItems("ADMIN");
-    expect(adminItems).toHaveLength(3);
+    expect(adminItems).toHaveLength(4);
     expect(adminItems.map((item) => ({ key: item.key, label: item.label, href: item.href }))).toEqual([
       { key: "chat", label: "Chat", href: "/chat" },
-      { key: "documents", label: "List Document SOP", href: "/documents" },
+      { key: "documents", label: "SOP Documents", href: "/documents" },
+      { key: "drafting", label: "SOP Drafting", href: "/drafting" },
       { key: "users", label: "User Management", href: "/users" },
     ]);
 
@@ -33,8 +35,9 @@ describe("S13 responsive three-menu navigation & Clinical Precision primitives (
     expect(staffItems).toHaveLength(2);
     expect(staffItems.map((item) => ({ key: item.key, label: item.label, href: item.href }))).toEqual([
       { key: "chat", label: "Chat", href: "/chat" },
-      { key: "documents", label: "List Document SOP", href: "/documents" },
+      { key: "documents", label: "SOP Documents", href: "/documents" },
     ]);
+    expect(staffItems.some((item) => item.href === "/drafting" || item.key === "drafting")).toBe(false);
     expect(staffItems.some((item) => item.href === "/users" || item.key === "users")).toBe(false);
   });
 
@@ -48,11 +51,13 @@ describe("S13 responsive three-menu navigation & Clinical Precision primitives (
     }
   });
 
-  it("maps nested verification routes to documents without introducing a 4th menu", () => {
+  it("maps nested verification and drafting routes accurately", () => {
     expect(resolveActiveMenu("/documents/abc/verify")).toBe("documents");
     expect(resolveActiveMenu("/documents/550e8400-e29b-41d4-a716-446655440000/verify")).toBe("documents");
     expect(resolveActiveMenu("/documents")).toBe("documents");
     expect(resolveActiveMenu("/documents/")).toBe("documents");
+    expect(resolveActiveMenu("/drafting")).toBe("drafting");
+    expect(resolveActiveMenu("/drafting/")).toBe("drafting");
     expect(resolveActiveMenu("/chat")).toBe("chat");
     expect(resolveActiveMenu("/chat/")).toBe("chat");
     expect(resolveActiveMenu("/users")).toBe("users");
@@ -71,7 +76,9 @@ describe("S13 responsive three-menu navigation & Clinical Precision primitives (
   it("pairs semantic status colors with non-empty accessible text labels on StatusBadge", () => {
     expect(resolveStatusTone("ACTIVE")).toBe("active");
     expect(resolveStatusTone("Active")).toBe("active");
+    expect(resolveStatusTone("Published")).toBe("active");
     expect(resolveStatusTone("PENDING_VERIFICATION")).toBe("pending");
+    expect(resolveStatusTone("Draft")).toBe("pending");
     expect(resolveStatusTone("Invited")).toBe("pending");
     expect(resolveStatusTone("PROCESSING")).toBe("processing");
     expect(resolveStatusTone("UPLOADED")).toBe("processing");
@@ -111,5 +118,20 @@ describe("S13 responsive three-menu navigation & Clinical Precision primitives (
     }
     expect(textLinkBaseClassName.split(/\s+/)).not.toContain("inline-flex");
     expect(textLinkClassName.split(/\s+/)).toContain("inline-flex");
+  });
+
+  it("renders editorial pixel BrandMark and sharp square-dot status badges without raw emojis", () => {
+    const fullBrandHtml = renderToStaticMarkup(createElement(BrandMark));
+    expect(fullBrandHtml).toContain("AI SOP Assistant");
+    expect(fullBrandHtml).toContain("Your Company");
+    expect(fullBrandHtml).toContain("<svg");
+    expect(emojiPattern.test(fullBrandHtml)).toBe(false);
+
+    const compactBrandHtml = renderToStaticMarkup(createElement(BrandMark, { compact: true }));
+    expect(compactBrandHtml).toContain("AI SOP Assistant");
+    expect(compactBrandHtml).not.toContain("Your Company");
+
+    const badgeHtml = renderToStaticMarkup(createElement(StatusBadge, { label: "ACTIVE" }));
+    expect(badgeHtml).toContain("rounded-none");
   });
 });

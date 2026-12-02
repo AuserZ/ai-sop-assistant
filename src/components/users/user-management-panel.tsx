@@ -8,11 +8,24 @@ import {
   useTable,
   type ColumnDef,
 } from "@tanstack/react-table";
-import { AlertCircle, CheckCircle2, Loader2, MailPlus, Search, ShieldAlert } from "lucide-react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  ChevronRight,
+  Loader2,
+  MoreVertical,
+  Search,
+  ShieldAlert,
+  UserCheck,
+  UserCog,
+  UserX,
+  X,
+} from "lucide-react";
 import { z } from "zod";
 import { accountSchema, buttonClassName, inputClassName, type Account } from "@/components/auth/client";
 import { AppShell } from "@/components/layout/app-shell";
 import { getMonogramInitials } from "@/components/layout/navigation";
+import { PixelShieldCheckIcon } from "@/components/ui/pixel-icons";
 import { BrandMark, buttonClass, StatusBadge } from "@/components/ui/primitives";
 import type { UserRole, UserStatus } from "@/server/auth/validation";
 import {
@@ -49,11 +62,11 @@ function formatShortDate(iso: string): string {
 }
 
 const columnWidthClass: Readonly<Record<string, string>> = {
-  name: "md:w-[24%]",
-  email: "md:w-[26%]",
-  role: "md:w-[11%]",
-  status: "md:w-[13%]",
-  actions: "md:w-[26%]",
+  name: "md:w-[28%]",
+  email: "md:w-[34%]",
+  role: "md:w-[12%]",
+  status: "md:w-[16%]",
+  actions: "md:w-[10%]",
 };
 
 export function UserManagementPanel() {
@@ -69,12 +82,15 @@ export function UserManagementPanel() {
   const [roleFilter, setRoleFilter] = useState<UserRole | "ALL">("ALL");
   const [statusFilter, setStatusFilter] = useState<UserStatus | "ALL">("ALL");
 
+  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [inviteFullName, setInviteFullName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<UserRole>("STAFF");
   const [inviteBusy, setInviteBusy] = useState(false);
   const [inviteStatus, setInviteStatus] = useState<string | null>(null);
   const [inviteError, setInviteError] = useState<string | null>(null);
 
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const [actionStatus, setActionStatus] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -153,6 +169,32 @@ export function UserManagementPanel() {
     };
   }, [sessionRefresh, loadDirectory]);
 
+  useEffect(() => {
+    if (!openMenuId) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpenMenuId(null);
+    };
+    const closeOnClick = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target?.closest("[data-user-action-menu]")) setOpenMenuId(null);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    window.addEventListener("mousedown", closeOnClick);
+    return () => {
+      window.removeEventListener("keydown", closeOnEscape);
+      window.removeEventListener("mousedown", closeOnClick);
+    };
+  }, [openMenuId]);
+
+  useEffect(() => {
+    if (!addModalOpen) return;
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !inviteBusy) setAddModalOpen(false);
+    };
+    window.addEventListener("keydown", onEscape);
+    return () => window.removeEventListener("keydown", onEscape);
+  }, [addModalOpen, inviteBusy]);
+
   function triggerFilterFetch(nextFilters: DirectoryFilterState) {
     directoryController.current?.abort();
     const controller = new AbortController();
@@ -178,10 +220,12 @@ export function UserManagementPanel() {
         email: parsedEmail.data,
         role: inviteRole,
       });
+      setInviteFullName("");
       setInviteEmail("");
       setInviteStatus(
         `Invitation sent to ${invited.email} (${invited.role === "ADMIN" ? "Admin" : "Staff"}).`,
       );
+      setAddModalOpen(false);
       await loadDirectory({ q: searchInput, role: roleFilter, status: statusFilter });
     } catch (failure) {
       if (failure instanceof UserManagementRequestError) {
@@ -202,6 +246,7 @@ export function UserManagementPanel() {
     async (target: DirectoryUserDto, changes: { role?: UserRole; active?: boolean }) => {
       if (busyUserId) return;
       setBusyUserId(target.id);
+      setOpenMenuId(null);
       setActionStatus(null);
       setActionError(null);
       try {
@@ -238,27 +283,32 @@ export function UserManagementPanel() {
         cell: ({ row }) => {
           const user = row.original;
           const isSelf = user.id === currentUserId;
+          const isAdmin = user.role === "ADMIN";
           return (
-            <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex min-w-0 items-center gap-3">
               <span
                 aria-hidden="true"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-[#e2e8f0] bg-[#f1f5f9] text-xs font-semibold text-[#0f172a]"
+                className={`flex h-9 w-9 shrink-0 items-center justify-center font-mono text-xs font-bold ${
+                  isAdmin
+                    ? "bg-accent text-accent-foreground"
+                    : "bg-[#ddd6fe] text-[#3b0764]"
+                }`}
               >
                 {getMonogramInitials(user.name)}
               </span>
-              <div className="min-w-0 space-y-1">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <p
                   data-testid={`user-name-${user.id}`}
-                  className="break-words font-medium text-[#0f172a]"
+                  className="break-words text-sm font-semibold text-foreground"
                 >
                   {user.name}
                 </p>
                 {isSelf && (
                   <span
                     data-testid={`user-self-badge-${user.id}`}
-                    className="inline-flex rounded-[var(--radius-sm)] border border-[#cbd5e1] bg-[#f8fafc] px-2 py-0.5 text-xs font-medium text-[#475569]"
+                    className="inline-flex bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground"
                   >
-                    Current Admin (you)
+                    You
                   </span>
                 )}
               </div>
@@ -272,7 +322,7 @@ export function UserManagementPanel() {
         cell: ({ row }) => (
           <p
             data-testid={`user-email-${row.original.id}`}
-            className="break-all font-mono text-xs text-[#475569]"
+            className="break-all text-sm text-muted-foreground"
           >
             {row.original.email}
           </p>
@@ -282,11 +332,12 @@ export function UserManagementPanel() {
         id: "role",
         header: "Role",
         cell: ({ row }) => (
-          <StatusBadge
-            label={row.original.role}
-            tone={row.original.role === "ADMIN" ? "processing" : "neutral"}
-            testId={`user-role-${row.original.id}`}
-          />
+          <span
+            data-testid={`user-role-${row.original.id}`}
+            className="text-sm font-medium text-foreground"
+          >
+            {row.original.role === "ADMIN" ? "Admin" : "Staff"}
+          </span>
         ),
       },
       {
@@ -295,7 +346,7 @@ export function UserManagementPanel() {
         cell: ({ row }) => (
           <StatusBadge
             label={row.original.active ? "Active" : "Inactive"}
-            tone={row.original.active ? "active" : "danger"}
+            tone={row.original.active ? "active" : "neutral"}
             testId={`user-status-${row.original.id}`}
           />
         ),
@@ -307,33 +358,75 @@ export function UserManagementPanel() {
           const user = row.original;
           const isSelf = user.id === currentUserId;
           const isRowBusy = busyUserId === user.id;
+          const isMenuOpen = openMenuId === user.id;
           const nextRole: UserRole = user.role === "ADMIN" ? "STAFF" : "ADMIN";
           const nextActive = !user.active;
 
           return (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex justify-end" data-user-action-menu>
               <button
                 type="button"
-                disabled={isSelf || isRowBusy}
-                onClick={() => void handleUserAccessChange(user, { role: nextRole })}
-                className={buttonClass("secondary", "sm")}
+                disabled={isRowBusy}
+                aria-label={`Manage ${user.name}`}
+                aria-expanded={isMenuOpen}
+                onClick={() => setOpenMenuId((current) => (current === user.id ? null : user.id))}
+                className={`cp-control flex h-11 w-11 cursor-pointer items-center justify-center border ${
+                  isMenuOpen
+                    ? "border-border bg-[#fef9e7] text-foreground"
+                    : "border-transparent text-foreground hover:border-hairline hover:bg-muted"
+                }`}
               >
-                {user.role === "ADMIN" ? "Make Staff" : "Make Admin"}
+                {isRowBusy ? (
+                  <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2} aria-hidden="true" />
+                ) : (
+                  <MoreVertical className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
+                )}
               </button>
-              <button
-                type="button"
-                disabled={isSelf || isRowBusy}
-                onClick={() => void handleUserAccessChange(user, { active: nextActive })}
-                className={buttonClass(user.active ? "destructive" : "primary", "sm")}
-              >
-                {user.active ? "Deactivate" : "Reactivate"}
-              </button>
+
+              {isMenuOpen && (
+                <div className="absolute top-12 right-0 z-30 min-w-48 border border-border bg-card py-1 shadow-vermilion-sm">
+                  {isSelf ? (
+                    <div className="px-3.5 py-2.5 text-xs text-muted-foreground">
+                      Current Admin (protected)
+                    </div>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        disabled={isRowBusy}
+                        onClick={() => void handleUserAccessChange(user, { role: nextRole })}
+                        className="flex min-h-11 w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50"
+                      >
+                        <UserCog className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                        <span>{user.role === "ADMIN" ? "Make Staff" : "Make Admin"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isRowBusy}
+                        onClick={() => void handleUserAccessChange(user, { active: nextActive })}
+                        className={`flex min-h-11 w-full cursor-pointer items-center gap-2.5 border-t border-hairline px-3.5 py-2 text-left text-sm font-semibold disabled:opacity-50 ${
+                          user.active
+                            ? "text-destructive hover:bg-[#fef2f2]"
+                            : "text-[#065f46] hover:bg-[#ecfdf5]"
+                        }`}
+                      >
+                        {user.active ? (
+                          <UserX className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                        ) : (
+                          <UserCheck className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                        )}
+                        <span>{user.active ? "Deactivate" : "Reactivate"}</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           );
         },
       },
     ],
-    [currentUserId, busyUserId, handleUserAccessChange],
+    [currentUserId, busyUserId, openMenuId, handleUserAccessChange],
   );
 
   const table = useTable({
@@ -346,18 +439,18 @@ export function UserManagementPanel() {
   if (access.kind !== "signed-in") {
     return (
       <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-4 py-10 sm:px-6">
-        <div className="rounded-[var(--radius-lg)] border border-[#e2e8f0] border-t-2 border-t-[#1d4ed8] bg-white p-6 shadow-[var(--shadow-elevated)]">
+        <div className="border border-border bg-card p-6 shadow-vermilion">
           <BrandMark />
-          <h1 className="mt-5 text-2xl font-semibold text-[#0f172a]">User Management</h1>
+          <h1 className="mt-5 font-heading text-2xl font-bold text-foreground">User Management</h1>
           {access.kind === "loading" && (
-            <p role="status" className="mt-4 flex items-center gap-2 text-sm text-[#475569]">
-              <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.5} aria-hidden="true" />
+            <p role="status" className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.75} aria-hidden="true" />
               <span>Checking sign-in...</span>
             </p>
           )}
           {access.kind === "anonymous" && (
             <div className="mt-4 space-y-4">
-              <p className="text-sm text-[#475569]">
+              <p className="text-sm text-muted-foreground">
                 Sign in with your Admin account to manage users and invitations.
               </p>
               <Link href="/sign-in" className={buttonClass("primary", "default", "w-full")}>
@@ -367,7 +460,7 @@ export function UserManagementPanel() {
           )}
           {access.kind === "error" && (
             <div className="mt-4 space-y-4">
-              <p role="alert" className="rounded-[var(--radius-md)] border border-[#fecaca] bg-[#fef2f2] p-3 text-sm text-[#991b1b]">
+              <p role="alert" className="border border-[#fecaca] bg-[#fef2f2] p-3 text-sm text-[#991b1b]">
                 Sign-in status is temporarily unavailable.
               </p>
               <button
@@ -394,10 +487,12 @@ export function UserManagementPanel() {
         activeMenu="users"
         onSignedOut={() => setAccess({ kind: "anonymous" })}
       >
-        <div className="space-y-4">
-          <h1 className="text-2xl font-semibold text-[#0f172a]">User Management</h1>
-          <div className="flex items-start gap-2 rounded-[var(--radius-lg)] border border-[#fecaca] bg-[#fef2f2] p-4 text-sm font-medium text-[#991b1b]">
-            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+        <div className="space-y-4 p-4 sm:p-6 lg:p-8">
+          <h1 className="font-sans text-3xl font-bold text-foreground">
+            User <span className="font-heading italic text-vermilion">Management</span>
+          </h1>
+          <div className="flex items-start gap-2.5 border border-[#fecaca] bg-[#fef2f2] p-4 text-sm font-semibold text-[#991b1b]">
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
             <p role="alert">Admin access required.</p>
           </div>
         </div>
@@ -418,172 +513,278 @@ export function UserManagementPanel() {
     <AppShell
       user={access.user}
       activeMenu="users"
+      navCounts={{ users: summary.totalUsers }}
       onSignedOut={() => setAccess({ kind: "anonymous" })}
       mainDataAttributes={{ "data-user-management": "ready" }}
     >
-      <div className="space-y-8">
-        <header className="border-b border-[#e2e8f0] pb-4">
-          <h1 className="text-2xl font-semibold text-[#0f172a]">User Management</h1>
-          <p className="mt-1 max-w-[68ch] text-sm text-[#475569]">
-            Invite company members, update Staff or Admin roles, and manage active account access.
-          </p>
-        </header>
-
-        <section
-          aria-label="Directory summary"
-          className="grid grid-cols-2 divide-y divide-[#e2e8f0] overflow-hidden rounded-[var(--radius-lg)] border border-[#e2e8f0] bg-white shadow-[var(--shadow-surface)] sm:grid-cols-5 sm:divide-x sm:divide-y-0"
-        >
-          <div
-            data-testid="summary-total-users"
-            className="p-4 text-sm text-[#0f172a]"
-          >
-            <span className="block text-xs font-medium text-[#475569]">Total users</span>
-            <span className="tabular-nums mt-1 block font-mono text-xl font-semibold">
-              {summary.totalUsers}
-            </span>
-          </div>
-          <div
-            data-testid="summary-active-users"
-            className="border-l border-[#e2e8f0] p-4 text-sm text-[#0f172a] sm:border-l-0"
-          >
-            <span className="block text-xs font-medium text-[#475569]">Active</span>
-            <span className="tabular-nums mt-1 block font-mono text-xl font-semibold text-[#065f46]">
-              {summary.activeUsers}
-            </span>
-          </div>
-          <div
-            data-testid="summary-inactive-users"
-            className="p-4 text-sm text-[#0f172a]"
-          >
-            <span className="block text-xs font-medium text-[#475569]">Inactive</span>
-            <span className="tabular-nums mt-1 block font-mono text-xl font-semibold text-[#991b1b]">
-              {summary.inactiveUsers}
-            </span>
-          </div>
-          <div
-            data-testid="summary-active-admins"
-            className="border-l border-[#e2e8f0] p-4 text-sm text-[#0f172a] sm:border-l-0"
-          >
-            <span className="block text-xs font-medium text-[#475569]">Active Admins</span>
-            <span className="tabular-nums mt-1 block font-mono text-xl font-semibold text-[#1d4ed8]">
-              {summary.activeAdmins}
-            </span>
-          </div>
-          <div
-            data-testid="summary-pending-invitations"
-            className="col-span-2 p-4 text-sm text-[#0f172a] sm:col-span-1"
-          >
-            <span className="block text-xs font-medium text-[#475569]">Pending invites</span>
-            <span className="tabular-nums mt-1 block font-mono text-xl font-semibold text-[#92400e]">
-              {summary.pendingInvitations}
-            </span>
-          </div>
-        </section>
-
-        <section
-          aria-labelledby="invite-user-heading"
-          className="rounded-[var(--radius-lg)] border border-[#e2e8f0] bg-white p-4 shadow-[var(--shadow-surface)] sm:p-6"
-        >
-          <h2 id="invite-user-heading" className="text-lg font-semibold text-[#0f172a]">
-            Invite user
-          </h2>
-          <p className="mt-1 max-w-[68ch] text-sm text-[#475569]">
-            Send a single-use 24-hour invitation link bound to the recipient&apos;s email address and role.
-          </p>
-
-          <form onSubmit={(event) => void handleInviteSubmit(event)} noValidate className="mt-4">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_11rem_auto] sm:items-end">
-              <div className="min-w-0 space-y-1.5">
-                <label htmlFor="invite-email" className="block text-sm font-medium text-[#0f172a]">
-                  Email address
-                </label>
-                <input
-                  id="invite-email"
-                  name="email"
-                  type="email"
-                  autoComplete="off"
-                  value={inviteEmail}
-                  onChange={(event) => setInviteEmail(event.target.value)}
-                  disabled={inviteBusy}
-                  placeholder="colleague@company.example"
-                  className={inputClassName}
-                />
-              </div>
-
-              <div className="min-w-0 space-y-1.5">
-                <label htmlFor="invite-role" className="block text-sm font-medium text-[#0f172a]">
-                  Role
-                </label>
-                <select
-                  id="invite-role"
-                  name="role"
-                  value={inviteRole}
-                  onChange={(event) => setInviteRole(event.target.value as UserRole)}
-                  disabled={inviteBusy}
-                  className={inputClassName}
-                >
-                  <option value="STAFF">Staff</option>
-                  <option value="ADMIN">Admin</option>
-                </select>
-              </div>
-
-              <button type="submit" disabled={inviteBusy} className={buttonClass("primary")}>
-                {inviteBusy ? (
-                  <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.5} aria-hidden="true" />
-                ) : (
-                  <MailPlus className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+      <div className="space-y-6 p-4 sm:p-6 lg:p-8">
+        <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+          <div className="flex items-start gap-3.5">
+            <PixelShieldCheckIcon className="mt-0.5 h-10 w-10 shrink-0" />
+            <div className="min-w-0">
+              <h1 className="font-sans text-3xl font-bold tracking-tight text-foreground">
+                User <span className="font-heading italic text-vermilion">Management</span>
+              </h1>
+              <p className="tabular-nums mt-1 text-xs text-muted-foreground">
+                <span data-testid="summary-total-users">{summary.totalUsers} users</span> ·{" "}
+                <span data-testid="summary-active-users">{summary.activeUsers} active</span>
+                {summary.pendingInvitations > 0 && (
+                  <>
+                    {" · "}
+                    <span data-testid="summary-pending-invitations">
+                      {summary.pendingInvitations} pending
+                    </span>
+                  </>
                 )}
-                <span>{inviteBusy ? "Sending invitation..." : "Send invitation"}</span>
-              </button>
+              </p>
             </div>
-          </form>
+          </div>
 
-          {inviteStatus && (
-            <p
-              role="status"
-              data-testid="invite-status"
-              className="mt-3 flex items-center gap-2 text-sm font-medium text-[#065f46] break-words"
+          <div className="flex flex-wrap items-center gap-3">
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                triggerFilterFetch({ q: searchInput, role: roleFilter, status: statusFilter });
+              }}
+              className="flex flex-wrap items-center gap-2"
             >
-              <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-              <span>{inviteStatus}</span>
-            </p>
-          )}
-          {inviteError && (
-            <p
-              role="alert"
-              data-testid="invite-error"
-              className="mt-3 flex items-center gap-2 text-sm font-medium text-[#991b1b] break-words"
+              <label htmlFor="search-users" className="sr-only">
+                Search users
+              </label>
+              <div className="flex min-h-11 items-center border border-border bg-card">
+                <input
+                  id="search-users"
+                  name="q"
+                  type="search"
+                  value={searchInput}
+                  onChange={(event) => setSearchInput(event.target.value)}
+                  placeholder="Search name or email"
+                  className="min-h-11 w-44 bg-transparent px-3 text-sm text-foreground placeholder:text-muted-foreground outline-none sm:w-52"
+                />
+                <button
+                  type="submit"
+                  aria-label="Search"
+                  className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center border-l border-hairline text-foreground hover:bg-muted"
+                >
+                  <Search className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                </button>
+              </div>
+
+              <label htmlFor="filter-role" className="sr-only">
+                Role filter
+              </label>
+              <select
+                id="filter-role"
+                name="roleFilter"
+                value={roleFilter}
+                onChange={(event) => {
+                  const nextRole = event.target.value as UserRole | "ALL";
+                  setRoleFilter(nextRole);
+                  triggerFilterFetch({ q: searchInput, role: nextRole, status: statusFilter });
+                }}
+                className="min-h-11 border border-hairline bg-card px-2.5 text-xs font-semibold text-foreground hover:border-border"
+              >
+                <option value="ALL">All roles</option>
+                <option value="ADMIN">Admin</option>
+                <option value="STAFF">Staff</option>
+              </select>
+
+              <label htmlFor="filter-status" className="sr-only">
+                Status filter
+              </label>
+              <select
+                id="filter-status"
+                name="statusFilter"
+                value={statusFilter}
+                onChange={(event) => {
+                  const nextStatus = event.target.value as UserStatus | "ALL";
+                  setStatusFilter(nextStatus);
+                  triggerFilterFetch({ q: searchInput, role: roleFilter, status: nextStatus });
+                }}
+                className="min-h-11 border border-hairline bg-card px-2.5 text-xs font-semibold text-foreground hover:border-border"
+              >
+                <option value="ALL">All statuses</option>
+                <option value="ACTIVE">Active</option>
+                <option value="INACTIVE">Inactive</option>
+              </select>
+
+              {(searchInput || roleFilter !== "ALL" || statusFilter !== "ALL") && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchInput("");
+                    setRoleFilter("ALL");
+                    setStatusFilter("ALL");
+                    triggerFilterFetch({ q: "", role: "ALL", status: "ALL" });
+                  }}
+                  className={buttonClass("secondary", "sm")}
+                >
+                  Clear
+                </button>
+              )}
+            </form>
+
+            <button
+              type="button"
+              onClick={() => {
+                setInviteError(null);
+                setAddModalOpen(true);
+              }}
+              className={buttonClass("primary", "default", "gap-2")}
             >
-              <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-              <span>{inviteError}</span>
-            </p>
-          )}
-        </section>
+              <span>Add user</span>
+              <ChevronRight className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        {inviteStatus && (
+          <p
+            role="status"
+            data-testid="invite-status"
+            className="flex items-center gap-2 border border-[#a7f3d0] bg-[#ecfdf5] p-3 text-sm font-medium text-[#065f46] break-words"
+          >
+            <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+            <span>{inviteStatus}</span>
+          </p>
+        )}
+
+        {actionStatus && (
+          <p
+            role="status"
+            data-testid="user-action-status"
+            className="border border-[#a7f3d0] bg-[#ecfdf5] p-3 text-sm font-medium text-[#065f46] break-words"
+          >
+            {actionStatus}
+          </p>
+        )}
+
+        {actionError && (
+          <p
+            role="alert"
+            data-testid="user-action-error"
+            className="border border-[#fecaca] bg-[#fef2f2] p-3 text-sm font-medium text-[#991b1b] break-words"
+          >
+            {actionError}
+          </p>
+        )}
+
+        {directoryError && (
+          <div
+            role="alert"
+            data-testid="directory-error"
+            className="border border-[#fecaca] bg-[#fef2f2] p-4 text-sm text-[#991b1b]"
+          >
+            <p>{directoryError}</p>
+            <button
+              type="button"
+              onClick={() =>
+                triggerFilterFetch({ q: searchInput, role: roleFilter, status: statusFilter })
+              }
+              className={`mt-3 ${buttonClass("secondary")}`}
+            >
+              Retry directory
+            </button>
+          </div>
+        )}
+
+        {!directoryLoading && !directoryError && users.length === 0 ? (
+          <div
+            data-testid="users-empty-state"
+            className="border border-hairline bg-card p-8 text-center text-sm text-muted-foreground"
+          >
+            No user accounts match the current filter.
+          </div>
+        ) : (
+          <div className="min-w-0 max-w-full border border-hairline bg-card">
+            <table
+              data-testid="users-directory-list"
+              aria-label="User directory"
+              className="block w-full text-left md:table md:table-fixed"
+            >
+              <thead className="hidden border-b border-hairline bg-muted text-[11px] font-bold uppercase tracking-wider text-muted-foreground md:table-header-group">
+                {table.getHeaderGroups().map((headerGroup) => (
+                  <tr key={headerGroup.id} className="md:table-row">
+                    {headerGroup.headers.map((header) => (
+                      <th
+                        key={header.id}
+                        scope="col"
+                        className={`font-bold md:table-cell md:px-5 md:py-3.5 ${
+                          header.id === "actions" ? "md:text-right" : ""
+                        } ${columnWidthClass[header.id] ?? ""}`}
+                      >
+                        {header.isPlaceholder
+                          ? null
+                          : flexRender(header.column.columnDef.header, header.getContext())}
+                      </th>
+                    ))}
+                  </tr>
+                ))}
+              </thead>
+              <tbody className="block divide-y divide-hairline md:table-row-group">
+                {table.getRowModel().rows.map((row) => {
+                  const user = row.original;
+                  return (
+                    <tr
+                      key={row.id}
+                      data-testid={`user-row-${user.id}`}
+                      data-user-email={user.email}
+                      data-user-role={user.role}
+                      data-user-status={user.status}
+                      className="cp-instant block space-y-2.5 p-4 md:table-row md:space-y-0 md:p-0 md:hover:bg-background"
+                    >
+                      {row.getAllCells().map((cell) => (
+                        <td
+                          key={cell.id}
+                          className="block min-w-0 md:table-cell md:px-5 md:py-3.5 md:align-middle"
+                        >
+                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        </td>
+                      ))}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <p
+          role="status"
+          data-testid="users-count-status"
+          className="tabular-nums text-xs text-muted-foreground"
+        >
+          {directoryLoading && !directory
+            ? "Loading users..."
+            : formatCountLabel(users.length, appliedQuery)}
+        </p>
 
         {pendingInvitations.length > 0 && (
           <section
             aria-labelledby="pending-invitations-heading"
-            className="rounded-[var(--radius-lg)] border border-[#e2e8f0] bg-white p-4 shadow-[var(--shadow-surface)] sm:p-6"
+            className="border border-hairline bg-card p-5"
           >
-            <h2 id="pending-invitations-heading" className="text-lg font-semibold text-[#0f172a]">
-              Pending invitations
+            <h2
+              id="pending-invitations-heading"
+              className="text-xs font-bold uppercase tracking-wider text-muted-foreground"
+            >
+              Pending Invitations ({pendingInvitations.length})
             </h2>
-            <ul data-testid="pending-invitations-list" className="mt-3 space-y-2">
+            <ul data-testid="pending-invitations-list" className="mt-3 divide-y divide-hairline">
               {pendingInvitations.map((invitation) => (
                 <li
                   key={invitation.id}
                   data-testid={`pending-invitation-${invitation.id}`}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] border border-[#e2e8f0] bg-[#f8fafc] px-3 py-2.5 text-sm"
+                  className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm"
                 >
-                  <span className="min-w-0 font-mono text-xs font-medium text-[#0f172a] break-all">
+                  <span className="min-w-0 font-mono text-xs font-semibold text-foreground break-all">
                     {invitation.email}
                   </span>
-                  <span className="flex flex-wrap items-center gap-2 text-xs text-[#475569]">
+                  <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                     <StatusBadge label="Invited" tone="pending" />
-                    <StatusBadge
-                      label={invitation.role}
-                      tone={invitation.role === "ADMIN" ? "processing" : "neutral"}
-                    />
+                    <span className="font-semibold text-foreground">
+                      {invitation.role === "ADMIN" ? "Admin" : "Staff"}
+                    </span>
                     <span className="tabular-nums font-mono">
                       Expires {formatShortDate(invitation.expiresAt)}
                     </span>
@@ -593,206 +794,159 @@ export function UserManagementPanel() {
             </ul>
           </section>
         )}
+      </div>
 
-        <section aria-labelledby="directory-heading" className="space-y-4">
-          <h2 id="directory-heading" className="text-lg font-semibold text-[#0f172a]">
-            User directory
-          </h2>
+      {addModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="invite-user-heading"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#111111]/45 p-4"
+        >
+          <div className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto border border-border bg-card p-6 shadow-vermilion sm:p-8">
+            <div className="flex items-start justify-between gap-4">
+              <h2 id="invite-user-heading" className="font-heading text-2xl font-bold text-foreground">
+                Add user
+              </h2>
+              <button
+                type="button"
+                disabled={inviteBusy}
+                aria-label="Close add user modal"
+                onClick={() => setAddModalOpen(false)}
+                className={buttonClass("ghost", "icon")}
+              >
+                <X className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
+              </button>
+            </div>
 
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              triggerFilterFetch({ q: searchInput, role: roleFilter, status: statusFilter });
-            }}
-            className="rounded-[var(--radius-lg)] border border-[#e2e8f0] bg-white p-4 shadow-[var(--shadow-surface)]"
-          >
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_10rem_10rem_auto_auto] sm:items-end">
-              <div className="min-w-0 space-y-1.5">
-                <label htmlFor="search-users" className="block text-sm font-medium text-[#0f172a]">
-                  Search users
+            <form onSubmit={(event) => void handleInviteSubmit(event)} noValidate className="mt-6 space-y-5">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="invite-full-name"
+                  className="block text-[10px] font-bold uppercase tracking-wider text-muted-foreground"
+                >
+                  Full Name
                 </label>
                 <input
-                  id="search-users"
-                  name="q"
-                  type="search"
-                  value={searchInput}
-                  onChange={(event) => setSearchInput(event.target.value)}
-                  placeholder="Search by name or email..."
+                  id="invite-full-name"
+                  type="text"
+                  maxLength={100}
+                  value={inviteFullName}
+                  onChange={(event) => setInviteFullName(event.target.value)}
+                  disabled={inviteBusy}
+                  placeholder="e.g. Maya Putri"
                   className={inputClassName}
                 />
               </div>
 
-              <div className="min-w-0 space-y-1.5">
-                <label htmlFor="filter-role" className="block text-sm font-medium text-[#0f172a]">
-                  Role filter
-                </label>
-                <select
-                  id="filter-role"
-                  name="roleFilter"
-                  value={roleFilter}
-                  onChange={(event) => {
-                    const nextRole = event.target.value as UserRole | "ALL";
-                    setRoleFilter(nextRole);
-                    triggerFilterFetch({ q: searchInput, role: nextRole, status: statusFilter });
-                  }}
-                  className={inputClassName}
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="invite-email"
+                  className="block text-[10px] font-bold uppercase tracking-wider text-muted-foreground"
                 >
-                  <option value="ALL">All roles</option>
-                  <option value="ADMIN">Admin</option>
-                  <option value="STAFF">Staff</option>
-                </select>
+                  Email
+                </label>
+                <input
+                  id="invite-email"
+                  name="email"
+                  type="email"
+                  autoComplete="off"
+                  value={inviteEmail}
+                  onChange={(event) => setInviteEmail(event.target.value)}
+                  disabled={inviteBusy}
+                  placeholder="name@yourcompany.com"
+                  className={inputClassName}
+                />
               </div>
 
-              <div className="min-w-0 space-y-1.5">
-                <label htmlFor="filter-status" className="block text-sm font-medium text-[#0f172a]">
-                  Status filter
-                </label>
-                <select
-                  id="filter-status"
-                  name="statusFilter"
-                  value={statusFilter}
-                  onChange={(event) => {
-                    const nextStatus = event.target.value as UserStatus | "ALL";
-                    setStatusFilter(nextStatus);
-                    triggerFilterFetch({ q: searchInput, role: roleFilter, status: nextStatus });
-                  }}
-                  className={inputClassName}
-                >
-                  <option value="ALL">All statuses</option>
-                  <option value="ACTIVE">Active</option>
-                  <option value="INACTIVE">Inactive</option>
-                </select>
+              <div className="space-y-2">
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                  Role
+                </span>
+                <div className="grid grid-cols-2 gap-3" role="radiogroup" aria-label="Role">
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={inviteRole === "ADMIN"}
+                    disabled={inviteBusy}
+                    onClick={() => setInviteRole("ADMIN")}
+                    className={`min-h-16 cursor-pointer border p-3 text-left ${
+                      inviteRole === "ADMIN"
+                        ? "border-2 border-border bg-[#fef9e7]"
+                        : "border-hairline bg-card hover:border-border"
+                    }`}
+                  >
+                    <p className="text-sm font-bold text-foreground">Admin</p>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      Manages SOPs and users
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={inviteRole === "STAFF"}
+                    disabled={inviteBusy}
+                    onClick={() => setInviteRole("STAFF")}
+                    className={`min-h-16 cursor-pointer border p-3 text-left ${
+                      inviteRole === "STAFF"
+                        ? "border-2 border-border bg-[#fef9e7]"
+                        : "border-hairline bg-card hover:border-border"
+                    }`}
+                  >
+                    <p className="text-sm font-bold text-foreground">Staff</p>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      Chat and view SOPs
+                    </p>
+                  </button>
+                </div>
               </div>
 
-              <button type="submit" className={buttonClass("primary")}>
-                <Search className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-                <span>Search</span>
-              </button>
+              <div className="space-y-2">
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                  Sign-in Access
+                </span>
+                <div className="flex items-center gap-2.5 border border-hairline bg-background px-3 py-2.5 text-xs font-semibold text-foreground">
+                  <span
+                    aria-hidden="true"
+                    className="flex h-4 w-4 shrink-0 items-center justify-center border border-border bg-card"
+                  >
+                    <span className="h-2 w-2 bg-primary" />
+                  </span>
+                  <span>Email a single-use 24-hour invite link (invitation-only)</span>
+                </div>
+              </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchInput("");
-                  setRoleFilter("ALL");
-                  setStatusFilter("ALL");
-                  triggerFilterFetch({ q: "", role: "ALL", status: "ALL" });
-                }}
-                className={buttonClass("secondary")}
-              >
-                Clear
-              </button>
-            </div>
-          </form>
+              {inviteError && (
+                <p
+                  role="alert"
+                  data-testid="invite-error"
+                  className="flex items-center gap-2 border border-[#fecaca] bg-[#fef2f2] p-3 text-xs font-semibold text-[#991b1b] break-words"
+                >
+                  <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                  <span>{inviteError}</span>
+                </p>
+              )}
 
-          <p
-            role="status"
-            data-testid="users-count-status"
-            className="tabular-nums text-sm text-[#475569]"
-          >
-            {directoryLoading && !directory
-              ? "Loading users..."
-              : formatCountLabel(users.length, appliedQuery)}
-          </p>
-
-          {actionStatus && (
-            <p
-              role="status"
-              data-testid="user-action-status"
-              className="rounded-[var(--radius-md)] border border-[#a7f3d0] bg-[#ecfdf5] p-3 text-sm font-medium text-[#065f46] break-words"
-            >
-              {actionStatus}
-            </p>
-          )}
-
-          {actionError && (
-            <p
-              role="alert"
-              data-testid="user-action-error"
-              className="rounded-[var(--radius-md)] border border-[#fecaca] bg-[#fef2f2] p-3 text-sm font-medium text-[#991b1b] break-words"
-            >
-              {actionError}
-            </p>
-          )}
-
-          {directoryError && (
-            <div
-              role="alert"
-              data-testid="directory-error"
-              className="rounded-[var(--radius-md)] border border-[#fecaca] bg-[#fef2f2] p-4 text-sm text-[#991b1b]"
-            >
-              <p>{directoryError}</p>
-              <button
-                type="button"
-                onClick={() =>
-                  triggerFilterFetch({ q: searchInput, role: roleFilter, status: statusFilter })
-                }
-                className={`mt-3 ${buttonClass("secondary")}`}
-              >
-                Retry directory
-              </button>
-            </div>
-          )}
-
-          {!directoryLoading && !directoryError && users.length === 0 ? (
-            <div
-              data-testid="users-empty-state"
-              className="rounded-[var(--radius-lg)] border border-[#e2e8f0] bg-white p-5 text-sm text-[#475569]"
-            >
-              No user accounts match the current filter.
-            </div>
-          ) : (
-            <div className="min-w-0 max-w-full md:overflow-hidden md:rounded-[var(--radius-lg)] md:border md:border-[#e2e8f0] md:bg-white md:shadow-[var(--shadow-surface)]">
-              <table
-                data-testid="users-directory-list"
-                aria-label="User directory"
-                className="block w-full md:table md:table-fixed"
-              >
-                <thead className="hidden border-b border-[#e2e8f0] bg-[#f8fafc] text-left text-xs font-medium text-[#475569] md:table-header-group">
-                  {table.getHeaderGroups().map((headerGroup) => (
-                    <tr key={headerGroup.id} className="md:table-row">
-                      {headerGroup.headers.map((header) => (
-                        <th
-                          key={header.id}
-                          scope="col"
-                          className={`md:table-cell md:px-4 md:py-3 ${columnWidthClass[header.id] ?? ""}`}
-                        >
-                          {header.isPlaceholder
-                            ? null
-                            : flexRender(header.column.columnDef.header, header.getContext())}
-                        </th>
-                      ))}
-                    </tr>
-                  ))}
-                </thead>
-                <tbody className="block space-y-3 md:table-row-group md:space-y-0 md:divide-y md:divide-[#e2e8f0]">
-                  {table.getRowModel().rows.map((row) => {
-                    const user = row.original;
-                    return (
-                      <tr
-                        key={row.id}
-                        data-testid={`user-row-${user.id}`}
-                        data-user-email={user.email}
-                        data-user-role={user.role}
-                        data-user-status={user.status}
-                        className="cp-instant block space-y-3 rounded-[var(--radius-lg)] border border-[#e2e8f0] bg-white p-4 md:table-row md:space-y-0 md:rounded-none md:border-0 md:p-0 md:hover:bg-[#f8fafc]"
-                      >
-                        {row.getAllCells().map((cell) => (
-                          <td
-                            key={cell.id}
-                            className="block min-w-0 md:table-cell md:px-4 md:py-3.5 md:align-middle"
-                          >
-                            {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                          </td>
-                        ))}
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-      </div>
+              <div className="flex justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  disabled={inviteBusy}
+                  onClick={() => setAddModalOpen(false)}
+                  className={buttonClass("secondary")}
+                >
+                  Cancel
+                </button>
+                <button type="submit" disabled={inviteBusy} className={buttonClass("primary")}>
+                  {inviteBusy && (
+                    <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.75} aria-hidden="true" />
+                  )}
+                  <span>{inviteBusy ? "Sending..." : "Send invite"}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </AppShell>
   );
 }

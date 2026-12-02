@@ -98,7 +98,7 @@ function renderInline(text: string): ReactNode[] {
   return parseSafeInlineTokens(text).map((token, index) => {
     if (token.kind === "strong") {
       return (
-        <strong key={index} className="font-semibold text-[#0f172a]">
+        <strong key={index} className="font-semibold text-foreground">
           {token.text}
         </strong>
       );
@@ -107,7 +107,7 @@ function renderInline(text: string): ReactNode[] {
       return (
         <code
           key={index}
-          className="tabular-nums rounded-[var(--radius-sm)] border border-[#e2e8f0] bg-[#f1f5f9] px-1.5 py-0.5 font-mono text-[0.875em] text-[#0f172a]"
+          className="tabular-nums border border-hairline bg-muted px-1.5 py-0.5 font-mono text-[0.875em] text-foreground"
         >
           {token.text}
         </code>
@@ -120,18 +120,24 @@ function renderInline(text: string): ReactNode[] {
 export function SafeMarkdown({ content }: { content: string }) {
   const blocks = parseSafeMarkdownBlocks(content);
   return (
-    <div className="tabular-nums max-w-[68ch] space-y-3 text-sm leading-relaxed text-[#0f172a] sm:text-base">
+    <div className="tabular-nums max-w-[68ch] space-y-4 text-sm leading-relaxed text-foreground">
       {blocks.map((block, blockIndex) => {
         if (block.kind === "ordered-list") {
           return (
             <ol
               key={blockIndex}
               start={block.items[0]?.stepNumber ?? 1}
-              className="list-decimal space-y-2 pl-5 marker:font-mono marker:font-medium marker:text-[#475569]"
+              className="space-y-3"
             >
               {block.items.map((item, itemIndex) => (
-                <li key={itemIndex} value={item.stepNumber} className="break-words pl-1">
-                  {renderInline(item.text)}
+                <li key={itemIndex} value={item.stepNumber} className="flex items-start gap-3.5 break-words">
+                  <span
+                    aria-hidden="true"
+                    className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center bg-accent font-mono text-xs font-bold text-accent-foreground"
+                  >
+                    {item.stepNumber}
+                  </span>
+                  <span className="min-w-0 flex-1 pt-0.5">{renderInline(item.text)}</span>
                 </li>
               ))}
             </ol>
@@ -139,7 +145,7 @@ export function SafeMarkdown({ content }: { content: string }) {
         }
         if (block.kind === "unordered-list") {
           return (
-            <ul key={blockIndex} className="list-disc space-y-1.5 pl-5 marker:text-[#64748b]">
+            <ul key={blockIndex} className="list-disc space-y-1.5 pl-5 marker:text-muted-foreground">
               {block.items.map((item, itemIndex) => (
                 <li key={itemIndex} className="break-words pl-1">
                   {renderInline(item)}

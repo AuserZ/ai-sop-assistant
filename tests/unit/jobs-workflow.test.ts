@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { callbackClaims } from "../../src/server/jobs/contracts";
+import { callbackClaims, workflowVersion } from "../../src/server/jobs/contracts";
 import { callbackFromWorkflow, ingressAccepts, syntheticWorkflow, workflowNode } from "../workflows/probe-contract";
 
 function dispatch() {
   const now = Math.floor(Date.now() / 1000);
   const dispatchNonce = randomUUID();
-  return { v: 1, workflow: "s03-probe-v1", purpose: "dispatch", iss: "sop-app", aud: "sop-n8n", method: "POST",
-    path: "/webhook/sop-s03-probe-v1", jobId: randomUUID(), attemptId: randomUUID(), attemptNumber: 1,
+  return { v: 1, workflow: workflowVersion, purpose: "dispatch", iss: "sop-app", aud: "sop-n8n", method: "POST",
+    path: "/webhook/probe-health", jobId: randomUUID(), attemptId: randomUUID(), attemptNumber: 1,
     dispatchNonce, jti: dispatchNonce, scenario: "success", iat: now, nbf: now, exp: now + 30 };
 }
 
@@ -32,7 +32,7 @@ describe("ADR08/19 exported synthetic n8n workflow contract", () => {
     const allowed = ["webhook", "if", "stopAndError", "set", "jwt", "httpRequest"].map((name) => `n8n-nodes-base.${name}`);
     expect(syntheticWorkflow.nodes.every((node) => allowed.includes(node.type))).toBe(true);
     const ingress = workflowNode("Signed dispatch");
-    expect(ingress.parameters).toMatchObject({ httpMethod: "POST", authentication: "jwtAuth", path: "sop-s03-probe-v1", responseMode: "onReceived" });
+    expect(ingress.parameters).toMatchObject({ httpMethod: "POST", authentication: "jwtAuth", path: "probe-health", responseMode: "onReceived" });
     expect(ingress.credentials?.jwtAuth.id).toBe("sop-s03-dispatch-v1");
     expect(JSON.stringify(ingress.parameters)).not.toContain("onlyRunIf");
     for (const node of syntheticWorkflow.nodes.filter((value) => value.type === "n8n-nodes-base.jwt")) {

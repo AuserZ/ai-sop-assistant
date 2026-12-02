@@ -10,10 +10,12 @@ import {
 } from "@tanstack/react-table";
 import {
   AlertCircle,
+  ChevronRight,
   Download,
   ExternalLink,
   FileCheck2,
   Loader2,
+  MoreVertical,
   RefreshCw,
   Search,
   Trash2,
@@ -23,7 +25,8 @@ import type {
   DocumentLibraryResponse,
   DocumentSourceContextDto,
 } from "@/server/documents/contracts";
-import { buttonClass, inputFieldClassName, StatusBadge } from "@/components/ui/primitives";
+import { PixelDocumentsIcon } from "@/components/ui/pixel-icons";
+import { buttonClass, StatusBadge } from "@/components/ui/primitives";
 import {
   deleteDocument,
   DocumentRequestError,
@@ -39,6 +42,8 @@ type LibraryPanelProps = {
   initialData: DocumentLibraryResponse | null;
   initialError: string | null;
   refreshSignal: number;
+  onOpenUploadModal?: () => void;
+  onCountChange?: (totalShown: number) => void;
 };
 
 type ActiveSourceSummary = {
@@ -59,8 +64,14 @@ function formatFileSize(bytes: number): string {
   return `${bytes} B`;
 }
 
-function formatDate(iso: string): string {
-  return iso.slice(0, 10);
+function formatReadableDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso.slice(0, 10);
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(date);
 }
 
 function readUrlContext(): DocumentSourceContextDto {
@@ -78,12 +89,12 @@ function readUrlContext(): DocumentSourceContextDto {
 }
 
 const columnWidthClass: Readonly<Record<string, string>> = {
-  title: "md:w-[27%]",
-  fileType: "md:w-[8%]",
-  uploaderName: "md:w-[13%]",
-  uploadedAt: "md:w-[13%]",
-  status: "md:w-[19%]",
-  actions: "md:w-[20%]",
+  title: "md:w-[34%]",
+  fileType: "md:w-[10%]",
+  uploaderName: "md:w-[16%]",
+  uploadedAt: "md:w-[15%]",
+  status: "md:w-[17%]",
+  actions: "md:w-[8%]",
 };
 
 export function LibraryPanel({
@@ -91,6 +102,8 @@ export function LibraryPanel({
   initialData,
   initialError,
   refreshSignal,
+  onOpenUploadModal,
+  onCountChange,
 }: LibraryPanelProps) {
   const [searchInput, setSearchInput] = useState("");
   const [appliedQuery, setAppliedQuery] = useState("");
@@ -101,6 +114,7 @@ export function LibraryPanel({
   const [sourceBusyId, setSourceBusyId] = useState<string | null>(null);
   const [sourcePhase, setSourcePhase] = useState<string | null>(null);
   const [activeSource, setActiveSource] = useState<ActiveSourceSummary | null>(null);
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deleteBusyId, setDeleteBusyId] = useState<string | null>(null);
   const [deleteNotice, setDeleteNotice] = useState<string | null>(null);
@@ -109,6 +123,29 @@ export function LibraryPanel({
   const sourceController = useRef<AbortController | null>(null);
   const deleteController = useRef<AbortController | null>(null);
   const lastRefreshSignal = useRef(refreshSignal);
+
+  useEffect(() => {
+    onCountChange?.(items.length);
+  }, [items.length, onCountChange]);
+
+  useEffect(() => {
+    if (!openMenuId) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpenMenuId(null);
+    };
+    const closeOnClick = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target?.closest("[data-doc-action-menu]")) {
+        setOpenMenuId(null);
+      }
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    window.addEventListener("mousedown", closeOnClick);
+    return () => {
+      window.removeEventListener("keydown", closeOnEscape);
+      window.removeEventListener("mousedown", closeOnClick);
+    };
+  }, [openMenuId]);
 
   const fetchLibrary = useCallback(
     async (queryText: string, cursor?: string, append = false) => {
@@ -189,6 +226,7 @@ export function LibraryPanel({
     const controller = new AbortController();
     deleteController.current = controller;
     setDeleteBusyId(item.id);
+    setOpenMenuId(null);
     setError(null);
     setDeleteNotice(null);
     try {
@@ -239,6 +277,7 @@ export function LibraryPanel({
       const controller = new AbortController();
       sourceController.current = controller;
       setSourceBusyId(item.id);
+      setOpenMenuId(null);
       setError(null);
       setActiveSource(null);
       setSourcePhase(
@@ -347,6 +386,21 @@ export function LibraryPanel({
     [urlContext.page, urlContext.section],
   );
 
+  const summaryCounts = useMemo(() => {
+    const active = items.filter((item) => item.status === "ACTIVE").length;
+    const inReview = items.filter(
+      (item) =>
+        item.status === "PENDING_VERIFICATION" ||
+        item.status === "PROCESSING" ||
+        item.status === "UPLOADED",
+    ).length;
+    const inactive = items.filter(
+      (item) =>
+        item.status === "FAILED" || item.status === "REJECTED" || item.status === "DELETED",
+    ).length;
+    return { total: items.length, active, inReview, inactive };
+  }, [items]);
+
   const columns = useMemo<ColumnDef<typeof libraryTableFeatures, DocumentLibraryItemDto>[]>(
     () => [
       {
@@ -356,9 +410,9 @@ export function LibraryPanel({
           const item = row.original;
           return (
             <div className="min-w-0">
-              <p className="break-words font-medium text-[#0f172a]">{item.title}</p>
-              <p className="tabular-nums mt-0.5 break-all font-mono text-xs text-[#64748b]">
-                {item.fileName} ({formatFileSize(item.sizeBytes)})
+              <p className="break-words text-sm font-semibold text-foreground">{item.title}</p>
+              <p className="tabular-nums mt-0.5 break-all font-mono text-[11px] text-muted-foreground">
+                {item.fileName} · {formatFileSize(item.sizeBytes)}
               </p>
             </div>
           );
@@ -368,16 +422,16 @@ export function LibraryPanel({
         id: "fileType",
         header: "Type",
         cell: ({ row }) => (
-          <span className="inline-flex rounded-[var(--radius-sm)] border border-[#e2e8f0] bg-[#f8fafc] px-2 py-0.5 font-mono text-xs font-medium text-[#0f172a]">
+          <span className="inline-flex bg-primary px-2 py-0.5 font-mono text-[10px] font-bold tracking-wider text-primary-foreground">
             {row.original.fileType}
           </span>
         ),
       },
       {
         id: "uploaderName",
-        header: "Uploaded by",
+        header: "Uploaded By",
         cell: ({ row }) => (
-          <span className="break-words text-sm text-[#475569]">{row.original.uploaderName}</span>
+          <span className="break-words text-sm text-muted-foreground">{row.original.uploaderName}</span>
         ),
       },
       {
@@ -386,13 +440,17 @@ export function LibraryPanel({
         cell: ({ row }) => {
           const item = row.original;
           return (
-            <div className="tabular-nums space-y-0.5 font-mono text-xs text-[#475569]">
-              <p className="text-[#0f172a]">{formatDate(item.uploadedAt)}</p>
+            <div className="tabular-nums space-y-0.5 text-sm text-muted-foreground">
+              <p>{formatReadableDate(item.uploadedAt)}</p>
               {item.verifiedAt && (
-                <p className="text-[#065f46]">Verified {formatDate(item.verifiedAt)}</p>
+                <p className="font-mono text-[11px] text-[#065f46]">
+                  Verified {formatReadableDate(item.verifiedAt)}
+                </p>
               )}
               {item.deletedAt && (
-                <p className="text-[#991b1b]">Deleted {formatDate(item.deletedAt)}</p>
+                <p className="font-mono text-[11px] text-[#991b1b]">
+                  Deleted {formatReadableDate(item.deletedAt)}
+                </p>
               )}
             </div>
           );
@@ -412,7 +470,7 @@ export function LibraryPanel({
               />
               {role === "ADMIN" && item.diagnostics && (
                 <div
-                  className="tabular-nums space-y-1 break-words text-xs text-[#475569]"
+                  className="tabular-nums space-y-1 break-words text-[11px] text-muted-foreground"
                   data-testid={`library-diagnostics-${item.id}`}
                 >
                   {item.diagnostics.cleanup && (
@@ -420,15 +478,15 @@ export function LibraryPanel({
                       data-testid={`library-cleanup-${item.id}`}
                       className={
                         item.diagnostics.cleanup.state === "FAILED"
-                          ? "font-medium text-[#991b1b]"
-                          : "font-medium text-[#0f172a]"
+                          ? "font-semibold text-destructive"
+                          : "font-semibold text-foreground"
                       }
                     >
                       Cleanup: {item.diagnostics.cleanup.state}
                     </p>
                   )}
                   {item.diagnostics.cleanup?.errorCode && (
-                    <p className="text-[#991b1b]">
+                    <p className="text-destructive">
                       {processingErrorCodeMessage(item.diagnostics.cleanup.errorCode)}
                     </p>
                   )}
@@ -442,23 +500,16 @@ export function LibraryPanel({
                     </p>
                   )}
                   <p>
-                    {item.diagnostics.pageCount}{" "}
-                    {item.diagnostics.pageCount === 1 ? "page" : "pages"} ·{" "}
-                    {item.diagnostics.chunkCount}{" "}
-                    {item.diagnostics.chunkCount === 1 ? "chunk" : "chunks"} ·{" "}
-                    {item.diagnostics.issueCount}{" "}
-                    {item.diagnostics.issueCount === 1 ? "issue" : "issues"}
+                    {item.diagnostics.pageCount}p · {item.diagnostics.chunkCount} chunks ·{" "}
+                    {item.diagnostics.issueCount} issues
                   </p>
                   {item.diagnostics.processingErrorCode && (
-                    <p className="text-[#991b1b]">
-                      Error: {item.diagnostics.processingErrorCode} —{" "}
+                    <p className="text-destructive">
                       {processingErrorCodeMessage(item.diagnostics.processingErrorCode)}
                     </p>
                   )}
                   {item.diagnostics.rejectionReason && (
-                    <p className="text-[#991b1b]">
-                      Rejected: {item.diagnostics.rejectionReason}
-                    </p>
+                    <p className="text-destructive">Rejected: {item.diagnostics.rejectionReason}</p>
                   )}
                 </div>
               )}
@@ -477,84 +528,105 @@ export function LibraryPanel({
             (item.status === "PENDING_VERIFICATION" ||
               item.status === "ACTIVE" ||
               item.status === "REJECTED");
+          const isMenuOpen = openMenuId === item.id;
           const isConfirmingDelete = role === "ADMIN" && !isDeleted && confirmDeleteId === item.id;
           const canRetryCleanup =
             role === "ADMIN" &&
             isDeleted &&
             item.diagnostics?.cleanup?.state === "FAILED";
+          const hasAnyAction = canReview || !isDeleted || canRetryCleanup;
 
           return (
-            <div className="space-y-2">
-              <div className="flex flex-wrap gap-2">
-                {canReview && (
-                  <Link
-                    href={`/documents/${item.id}/verify`}
-                    aria-label={`Review and verify ${item.title}`}
-                    className={buttonClass(
-                      item.status === "PENDING_VERIFICATION" ? "primary" : "secondary",
-                      "sm",
-                    )}
-                  >
-                    <FileCheck2 className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-                    <span>Review and verify</span>
-                  </Link>
-                )}
-                {!isDeleted && (
-                  <>
+            <div className="relative flex flex-col items-end" data-doc-action-menu>
+              {hasAnyAction ? (
+                <button
+                  type="button"
+                  aria-label={`Actions for ${item.title}`}
+                  aria-expanded={isMenuOpen}
+                  onClick={() => setOpenMenuId((current) => (current === item.id ? null : item.id))}
+                  className={`cp-control flex h-11 w-11 cursor-pointer items-center justify-center border ${
+                    isMenuOpen
+                      ? "border-border bg-[#fef9e7] text-foreground"
+                      : "border-transparent text-foreground hover:border-hairline hover:bg-muted"
+                  }`}
+                >
+                  <MoreVertical className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
+                </button>
+              ) : (
+                <span className="text-xs text-muted-foreground">—</span>
+              )}
+
+              {isMenuOpen && (
+                <div className="absolute top-12 right-0 z-30 min-w-52 border border-border bg-card py-1 shadow-vermilion-sm">
+                  {canReview && (
+                    <Link
+                      href={`/documents/${item.id}/verify`}
+                      aria-label={`Review and verify ${item.title}`}
+                      className="flex min-h-11 w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm font-medium text-foreground hover:bg-muted"
+                    >
+                      <FileCheck2 className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                      <span>Review and verify</span>
+                    </Link>
+                  )}
+                  {!isDeleted && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={sourceBusyId === item.id || deleteBusyId === item.id}
+                        onClick={() => void handleSourceAccess(item, "inline")}
+                        className="flex min-h-11 w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50"
+                      >
+                        <ExternalLink className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                        <span>Open original</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={sourceBusyId === item.id || deleteBusyId === item.id}
+                        onClick={() => void handleSourceAccess(item, "attachment")}
+                        className="flex min-h-11 w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50"
+                      >
+                        <Download className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                        <span>Download original</span>
+                      </button>
+                    </>
+                  )}
+                  {role === "ADMIN" && !isDeleted && (
                     <button
                       type="button"
-                      disabled={sourceBusyId === item.id || deleteBusyId === item.id}
-                      className={buttonClass("secondary", "sm")}
-                      onClick={() => void handleSourceAccess(item, "inline")}
+                      aria-label={`Delete SOP ${item.title}`}
+                      disabled={deleteBusyId === item.id}
+                      onClick={() => {
+                        setOpenMenuId(null);
+                        setConfirmDeleteId(item.id);
+                        setError(null);
+                      }}
+                      className="flex min-h-11 w-full cursor-pointer items-center gap-2.5 border-t border-hairline px-3.5 py-2 text-left text-sm font-semibold text-destructive hover:bg-[#fef2f2] disabled:opacity-50"
                     >
-                      <ExternalLink className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-                      <span>Open original</span>
+                      <Trash2 className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                      <span>Delete SOP</span>
                     </button>
+                  )}
+                  {canRetryCleanup && (
                     <button
                       type="button"
-                      disabled={sourceBusyId === item.id || deleteBusyId === item.id}
-                      className={buttonClass("secondary", "sm")}
-                      onClick={() => void handleSourceAccess(item, "attachment")}
+                      disabled={deleteBusyId === item.id}
+                      onClick={() => void handleDeleteDocument(item)}
+                      className="flex min-h-11 w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50"
                     >
-                      <Download className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-                      <span>Download original</span>
+                      <RefreshCw className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                      <span>Retry cleanup</span>
                     </button>
-                  </>
-                )}
-                {role === "ADMIN" && !isDeleted && !isConfirmingDelete && (
-                  <button
-                    type="button"
-                    aria-label={`Delete SOP ${item.title}`}
-                    disabled={deleteBusyId === item.id}
-                    className={buttonClass("destructive", "sm")}
-                    onClick={() => {
-                      setConfirmDeleteId(item.id);
-                      setError(null);
-                    }}
-                  >
-                    <Trash2 className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-                    <span>Delete SOP</span>
-                  </button>
-                )}
-                {canRetryCleanup && (
-                  <button
-                    type="button"
-                    disabled={deleteBusyId === item.id}
-                    className={buttonClass("secondary", "sm")}
-                    onClick={() => void handleDeleteDocument(item)}
-                  >
-                    Retry cleanup
-                  </button>
-                )}
-              </div>
+                  )}
+                </div>
+              )}
+
               {isConfirmingDelete && (
                 <div
                   data-testid={`delete-confirm-${item.id}`}
-                  className="space-y-2 rounded-[var(--radius-md)] border border-[#fecaca] bg-[#fef2f2] p-3 text-xs text-[#991b1b]"
+                  className="mt-2 w-64 space-y-2 border border-border bg-[#fef2f2] p-3 text-left text-xs text-[#991b1b] shadow-vermilion-sm"
                 >
-                  <p className="break-words">
-                    Deleting removes retrieval and source access immediately. Approved backup
-                    retention may outlast live deletion.
+                  <p className="break-words font-medium">
+                    Delete &ldquo;{item.title}&rdquo;? Retrieval and source access are removed immediately.
                   </p>
                   <div className="flex flex-wrap gap-2">
                     <button
@@ -581,7 +653,15 @@ export function LibraryPanel({
         },
       },
     ],
-    [role, confirmDeleteId, sourceBusyId, deleteBusyId, handleSourceAccess, handleDeleteDocument],
+    [
+      role,
+      openMenuId,
+      confirmDeleteId,
+      sourceBusyId,
+      deleteBusyId,
+      handleSourceAccess,
+      handleDeleteDocument,
+    ],
   );
 
   const table = useTable({
@@ -604,106 +684,111 @@ export function LibraryPanel({
     : [];
 
   return (
-    <section className="space-y-5" aria-label="SOP library" aria-busy={loading}>
-      <div className="space-y-1.5">
-        <h2 className="text-xl font-semibold text-[#0f172a]">SOP library</h2>
-        <p className="max-w-[68ch] text-sm text-[#475569]">
-          {role === "ADMIN"
-            ? "Search all SOP documents, inspect processing diagnostics, verify extractions, or access authorized originals."
-            : "Search verified active SOP documents and open or download authorized original files."}
-        </p>
-        {contextParts.length > 0 && (
-          <p
-            className="tabular-nums inline-flex rounded-[var(--radius-sm)] border border-[#bfdbfe] bg-[#eff6ff] px-2.5 py-1 text-xs font-medium text-[#1e40af]"
-            data-testid="library-source-context"
-          >
-            Source context: {contextParts.join(" · ")}
-          </p>
-        )}
-      </div>
+    <section className="space-y-6" aria-label="SOP library" aria-busy={loading}>
+      <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+        <div className="flex items-start gap-3.5">
+          <PixelDocumentsIcon className="mt-1 h-10 w-10 shrink-0" />
+          <div className="min-w-0">
+            <h1 className="font-sans text-3xl font-bold tracking-tight text-foreground">
+              SOP <span className="font-heading italic text-vermilion">Documents</span>
+            </h1>
+            <p
+              className="tabular-nums mt-1 text-xs text-muted-foreground"
+              role="status"
+              data-testid="library-count-status"
+            >
+              {loading
+                ? "Loading SOP library..."
+                : role === "ADMIN"
+                  ? `${summaryCounts.total} documents · ${summaryCounts.active} active · ${summaryCounts.inReview} in review · ${summaryCounts.inactive} inactive`
+                  : `${summaryCounts.total} ${summaryCounts.total === 1 ? "SOP document" : "SOP documents"} shown${appliedQuery ? ` for "${appliedQuery}"` : ""}.`}
+            </p>
+            {contextParts.length > 0 && (
+              <p
+                className="tabular-nums mt-2 inline-flex border border-border bg-[#fef9e7] px-2.5 py-0.5 text-xs font-semibold text-foreground"
+                data-testid="library-source-context"
+              >
+                Source context: {contextParts.join(" · ")}
+              </p>
+            )}
+          </div>
+        </div>
 
-      <form
-        noValidate
-        className="rounded-[var(--radius-lg)] border border-[#e2e8f0] bg-white p-4 shadow-[var(--shadow-surface)]"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void fetchLibrary(searchInput);
-        }}
-      >
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <div className="min-w-0 flex-1 space-y-1.5">
-            <label htmlFor="sop-library-search" className="block text-sm font-medium text-[#0f172a]">
+        <div className="flex flex-wrap items-center gap-3">
+          <form
+            noValidate
+            className="flex flex-wrap items-center gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void fetchLibrary(searchInput);
+            }}
+          >
+            <label htmlFor="sop-library-search" className="sr-only">
               Search SOP title
             </label>
-            <input
-              id="sop-library-search"
-              type="search"
-              maxLength={100}
-              value={searchInput}
-              onChange={(event) => setSearchInput(event.target.value)}
-              placeholder="Filter by SOP title..."
-              className={inputFieldClassName}
-            />
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <button type="submit" disabled={loading} className={buttonClass("primary")}>
-              <Search className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-              <span>Search</span>
-            </button>
+            <div className="flex min-h-11 items-center border border-border bg-card">
+              <input
+                id="sop-library-search"
+                type="search"
+                maxLength={100}
+                value={searchInput}
+                onChange={(event) => setSearchInput(event.target.value)}
+                placeholder="Search by title"
+                className="min-h-11 w-48 bg-transparent px-3 text-sm text-foreground placeholder:text-muted-foreground outline-none sm:w-56"
+              />
+              <button
+                type="submit"
+                disabled={loading}
+                aria-label="Search"
+                className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center border-l border-hairline text-foreground hover:bg-muted disabled:opacity-50"
+              >
+                <Search className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            </div>
             {(appliedQuery.length > 0 || searchInput.trim().length > 0) && (
               <button
                 type="button"
                 disabled={loading}
-                className={buttonClass("secondary")}
+                className={buttonClass("secondary", "sm")}
                 onClick={() => {
                   setSearchInput("");
                   void fetchLibrary("");
                 }}
               >
-                Clear search
+                Clear
               </button>
             )}
+          </form>
+
+          {role === "ADMIN" && onOpenUploadModal && (
             <button
               type="button"
-              disabled={loading}
-              className={buttonClass("secondary")}
-              onClick={() => void fetchLibrary(appliedQuery)}
+              onClick={onOpenUploadModal}
+              className={buttonClass("primary", "default", "gap-2")}
             >
-              <RefreshCw className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-              <span>Refresh library</span>
+              <span>Upload SOP</span>
+              <ChevronRight className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden="true" />
             </button>
-          </div>
+          )}
         </div>
-      </form>
-
-      <p
-        className="tabular-nums text-sm text-[#475569]"
-        role="status"
-        data-testid="library-count-status"
-      >
-        {loading
-          ? "Loading SOP library..."
-          : `${items.length} ${items.length === 1 ? "SOP document" : "SOP documents"} shown${
-              appliedQuery ? ` for "${appliedQuery}"` : ""
-            }.`}
-      </p>
+      </div>
 
       {(sourcePhase || activeSource) && (
         <div
           role="status"
           data-testid="source-access-status"
-          className="tabular-nums rounded-[var(--radius-md)] border border-[#bfdbfe] bg-[#eff6ff] p-3 text-sm text-[#1e40af] break-words"
+          className="tabular-nums border border-border bg-[#fef9e7] p-3 text-sm text-foreground break-words"
         >
           {sourcePhase ? (
-            <span className="flex items-center gap-2">
-              <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.5} aria-hidden="true" />
+            <span className="flex items-center gap-2 font-medium">
+              <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.75} aria-hidden="true" />
               <span>{sourcePhase}</span>
             </span>
           ) : (
             activeSource && (
               <>
                 {activeSource.disposition === "inline" ? "Opened" : "Downloaded"} original{" "}
-                <span className="font-mono font-medium break-all">{activeSource.fileName}</span> (
+                <span className="font-mono font-semibold break-all">{activeSource.fileName}</span> (
                 {activeSource.byteLength} bytes)
                 {activeContextParts.length > 0 ? ` — ${activeContextParts.join(" · ")}` : ""}. Signed
                 access expires in {activeSource.ttlSeconds}s.
@@ -717,7 +802,7 @@ export function LibraryPanel({
         <div
           role="status"
           data-testid="delete-action-status"
-          className="rounded-[var(--radius-md)] border border-[#a7f3d0] bg-[#ecfdf5] p-3 text-sm text-[#065f46] break-words"
+          className="border border-[#a7f3d0] bg-[#ecfdf5] p-3 text-sm font-medium text-[#065f46] break-words"
         >
           {deleteNotice}
         </div>
@@ -726,35 +811,37 @@ export function LibraryPanel({
       {error && (
         <div
           role="alert"
-          className="flex items-start gap-2 rounded-[var(--radius-md)] border border-[#fecaca] bg-[#fef2f2] p-3 text-sm text-[#991b1b]"
+          className="flex items-start gap-2 border border-[#fecaca] bg-[#fef2f2] p-3 text-sm text-[#991b1b]"
         >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
           <span>{error}</span>
         </div>
       )}
 
       {!loading && items.length === 0 ? (
-        <p
-          className="rounded-[var(--radius-lg)] border border-[#e2e8f0] bg-white p-5 text-sm text-[#475569]"
+        <div
+          className="border border-hairline bg-card p-8 text-center text-sm text-muted-foreground"
           data-testid="library-empty-state"
         >
           {appliedQuery
             ? `No SOP documents matched "${appliedQuery}".`
             : role === "ADMIN"
-              ? "No SOP documents have been uploaded yet."
+              ? "No SOP documents have been uploaded yet. Click Upload SOP to add your first procedure."
               : "No active SOP documents are available yet."}
-        </p>
+        </div>
       ) : (
-        <div className="min-w-0 max-w-full md:overflow-hidden md:rounded-[var(--radius-lg)] md:border md:border-[#e2e8f0] md:bg-white md:shadow-[var(--shadow-surface)]">
-          <table className="block w-full md:table md:table-fixed" aria-label="SOP documents">
-            <thead className="hidden border-b border-[#e2e8f0] bg-[#f8fafc] text-left text-xs font-medium text-[#475569] md:table-header-group">
+        <div className="min-w-0 max-w-full border border-hairline bg-card">
+          <table className="block w-full text-left md:table md:table-fixed" aria-label="SOP documents">
+            <thead className="hidden border-b border-hairline bg-muted text-[11px] font-bold uppercase tracking-wider text-muted-foreground md:table-header-group">
               {table.getHeaderGroups().map((headerGroup) => (
                 <tr key={headerGroup.id} className="md:table-row">
                   {headerGroup.headers.map((header) => (
                     <th
                       key={header.id}
                       scope="col"
-                      className={`md:table-cell md:px-4 md:py-3 ${columnWidthClass[header.id] ?? ""}`}
+                      className={`font-bold md:table-cell md:px-5 md:py-3.5 ${
+                        header.id === "actions" ? "md:text-right" : ""
+                      } ${columnWidthClass[header.id] ?? ""}`}
                     >
                       {header.isPlaceholder
                         ? null
@@ -764,17 +851,17 @@ export function LibraryPanel({
                 </tr>
               ))}
             </thead>
-            <tbody className="block space-y-3 md:table-row-group md:space-y-0 md:divide-y md:divide-[#e2e8f0]">
+            <tbody className="block divide-y divide-hairline md:table-row-group">
               {table.getRowModel().rows.map((row) => (
                 <tr
                   key={row.id}
                   data-testid={`library-row-${row.original.id}`}
-                  className="cp-instant block space-y-3 rounded-[var(--radius-lg)] border border-[#e2e8f0] bg-white p-4 md:table-row md:space-y-0 md:rounded-none md:border-0 md:p-0 md:hover:bg-[#f8fafc]"
+                  className="cp-instant block space-y-2.5 p-4 md:table-row md:space-y-0 md:p-0 md:hover:bg-background"
                 >
                   {row.getAllCells().map((cell) => (
                     <td
                       key={cell.id}
-                      className="block min-w-0 md:table-cell md:px-4 md:py-3.5 md:align-top"
+                      className="block min-w-0 md:table-cell md:px-5 md:py-4 md:align-middle"
                     >
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
                     </td>
@@ -787,7 +874,7 @@ export function LibraryPanel({
       )}
 
       {nextCursor && (
-        <div>
+        <div className="flex justify-center">
           <button
             type="button"
             disabled={loading}

@@ -14,7 +14,7 @@
       ],
       "parameters": {
         "httpMethod": "POST",
-        "path": "sop-s05-ingestion-v1",
+        "path": "document-ingestion",
         "authentication": "jwtAuth",
         "responseMode": "onReceived",
         "options": {}
@@ -26,7 +26,7 @@
         }
       },
       "onError": "stopWorkflow",
-      "webhookId": "sop-s05-ingestion-v1"
+      "webhookId": "document-ingestion"
     },
     {
       "id": "gate",
@@ -48,7 +48,7 @@
           "conditions": [
             {
               "id": "valid",
-              "leftValue": "={{ (() => { const p=$json.jwtPayload; const b=$json.body; const now=Math.floor(Date.now()/1000); const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i; const hex64=/^[a-f0-9]{64}$/; return p && typeof p==='object' && !Array.isArray(p) && b && typeof b==='object' && !Array.isArray(b) && Object.keys(b).length===0 && Object.keys($json.query||{}).length===0 && JSON.stringify(Object.keys(p).sort())===JSON.stringify([\"v\",\"workflow\",\"purpose\",\"iss\",\"aud\",\"method\",\"path\",\"jobId\",\"documentId\",\"sourceSha256\",\"pipelineVersion\",\"attemptId\",\"attemptNumber\",\"dispatchNonce\",\"jti\",\"iat\",\"nbf\",\"exp\"].sort()) && p.v===1 && p.workflow==='s05-ingestion-v1' && p.purpose==='dispatch' && p.iss==='sop-app' && p.aud==='sop-n8n' && p.method==='POST' && p.path==='/webhook/sop-s05-ingestion-v1' && uuid.test(p.jobId) && uuid.test(p.documentId) && hex64.test(p.sourceSha256) && typeof p.pipelineVersion==='string' && p.pipelineVersion.length>=1 && p.pipelineVersion.length<=64 && uuid.test(p.attemptId) && uuid.test(p.dispatchNonce) && p.jti===p.dispatchNonce && Number.isInteger(p.attemptNumber) && p.attemptNumber>=1 && p.attemptNumber<=3 && [p.iat,p.nbf,p.exp].every(Number.isInteger) && p.iat<=now+3 && p.iat>=now-60 && p.nbf<=p.iat && p.nbf<=now+3 && p.exp>now-3 && p.exp>p.iat && p.exp-p.iat<=60; })() }}",
+              "leftValue": "={{ (() => { const p=$json.jwtPayload; const b=$json.body; const now=Math.floor(Date.now()/1000); const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i; const hex64=/^[a-f0-9]{64}$/; return p && typeof p==='object' && !Array.isArray(p) && b && typeof b==='object' && !Array.isArray(b) && Object.keys(b).length===0 && Object.keys($json.query||{}).length===0 && JSON.stringify(Object.keys(p).sort())===JSON.stringify([\"v\",\"workflow\",\"purpose\",\"iss\",\"aud\",\"method\",\"path\",\"jobId\",\"documentId\",\"sourceSha256\",\"pipelineVersion\",\"attemptId\",\"attemptNumber\",\"dispatchNonce\",\"jti\",\"iat\",\"nbf\",\"exp\"].sort()) && p.v===1 && p.workflow==='document-ingestion' && p.purpose==='dispatch' && p.iss==='sop-app' && p.aud==='sop-n8n' && p.method==='POST' && p.path==='/webhook/document-ingestion' && uuid.test(p.jobId) && uuid.test(p.documentId) && hex64.test(p.sourceSha256) && typeof p.pipelineVersion==='string' && p.pipelineVersion.length>=1 && p.pipelineVersion.length<=64 && uuid.test(p.attemptId) && uuid.test(p.dispatchNonce) && p.jti===p.dispatchNonce && Number.isInteger(p.attemptNumber) && p.attemptNumber>=1 && p.attemptNumber<=3 && [p.iat,p.nbf,p.exp].every(Number.isInteger) && p.iat<=now+3 && p.iat>=now-60 && p.nbf<=p.iat && p.nbf<=now+3 && p.exp>now-3 && p.exp>p.iat && p.exp-p.iat<=60; })() }}",
               "rightValue": true,
               "operator": {
                 "type": "boolean",
@@ -90,7 +90,7 @@
       "parameters": {
         "mode": "raw",
         "includeOtherFields": false,
-        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'s05-ingestion-v1',jobId:p.jobId,documentId:p.documentId,sourceSha256:p.sourceSha256,pipelineVersion:p.pipelineVersion,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':claim',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'claim',method:'POST',path:'/api/internal/ingestion/'+p.jobId+'/claim',executionId:String($execution.id)}; })()) }}",
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'document-ingestion',jobId:p.jobId,documentId:p.documentId,sourceSha256:p.sourceSha256,pipelineVersion:p.pipelineVersion,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':claim',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'claim',method:'POST',path:'/api/internal/ingestion/'+p.jobId+'/claim',executionId:String($execution.id)}; })()) }}",
         "options": {}
       },
       "onError": "stopWorkflow"
@@ -174,7 +174,7 @@
       "parameters": {
         "mode": "raw",
         "includeOtherFields": false,
-        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'s05-ingestion-v1',jobId:p.jobId,documentId:p.documentId,sourceSha256:p.sourceSha256,pipelineVersion:p.pipelineVersion,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':extract',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'extract',method:'POST',path:'/api/internal/ingestion/'+p.jobId+'/extract',executionId:String($execution.id)}; })()) }}",
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'document-ingestion',jobId:p.jobId,documentId:p.documentId,sourceSha256:p.sourceSha256,pipelineVersion:p.pipelineVersion,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':extract',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'extract',method:'POST',path:'/api/internal/ingestion/'+p.jobId+'/extract',executionId:String($execution.id)}; })()) }}",
         "options": {}
       },
       "onError": "stopWorkflow"
@@ -295,7 +295,7 @@
       "parameters": {
         "mode": "raw",
         "includeOtherFields": false,
-        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'s05-ingestion-v1',jobId:p.jobId,documentId:p.documentId,sourceSha256:p.sourceSha256,pipelineVersion:p.pipelineVersion,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':renew-ref',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'renew-source-ref',method:'POST',path:'/api/internal/ingestion/'+p.jobId+'/renew-source-ref',executionId:String($execution.id)}; })()) }}",
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'document-ingestion',jobId:p.jobId,documentId:p.documentId,sourceSha256:p.sourceSha256,pipelineVersion:p.pipelineVersion,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':renew-ref',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'renew-source-ref',method:'POST',path:'/api/internal/ingestion/'+p.jobId+'/renew-source-ref',executionId:String($execution.id)}; })()) }}",
         "options": {}
       },
       "onError": "stopWorkflow"
@@ -379,7 +379,7 @@
       "parameters": {
         "mode": "raw",
         "includeOtherFields": false,
-        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'s05-ingestion-v1',jobId:p.jobId,documentId:p.documentId,sourceSha256:p.sourceSha256,pipelineVersion:p.pipelineVersion,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':extract-retry',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'extract',method:'POST',path:'/api/internal/ingestion/'+p.jobId+'/extract',executionId:String($execution.id)}; })()) }}",
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'document-ingestion',jobId:p.jobId,documentId:p.documentId,sourceSha256:p.sourceSha256,pipelineVersion:p.pipelineVersion,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':extract-retry',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'extract',method:'POST',path:'/api/internal/ingestion/'+p.jobId+'/extract',executionId:String($execution.id)}; })()) }}",
         "options": {}
       },
       "onError": "stopWorkflow"
@@ -513,7 +513,7 @@
       "parameters": {
         "mode": "raw",
         "includeOtherFields": false,
-        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'s05-ingestion-v1',jobId:p.jobId,documentId:p.documentId,sourceSha256:p.sourceSha256,pipelineVersion:p.pipelineVersion,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':chunk',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'chunk',method:'POST',path:'/api/internal/ingestion/'+p.jobId+'/chunk',executionId:String($execution.id)}; })()) }}",
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'document-ingestion',jobId:p.jobId,documentId:p.documentId,sourceSha256:p.sourceSha256,pipelineVersion:p.pipelineVersion,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':chunk',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'chunk',method:'POST',path:'/api/internal/ingestion/'+p.jobId+'/chunk',executionId:String($execution.id)}; })()) }}",
         "options": {}
       },
       "onError": "stopWorkflow"
@@ -597,7 +597,7 @@
       "parameters": {
         "mode": "raw",
         "includeOtherFields": false,
-        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'s05-ingestion-v1',jobId:p.jobId,documentId:p.documentId,sourceSha256:p.sourceSha256,pipelineVersion:p.pipelineVersion,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':embed',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'embed',method:'POST',path:'/api/internal/ingestion/'+p.jobId+'/embed',executionId:String($execution.id)}; })()) }}",
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'document-ingestion',jobId:p.jobId,documentId:p.documentId,sourceSha256:p.sourceSha256,pipelineVersion:p.pipelineVersion,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':embed',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'embed',method:'POST',path:'/api/internal/ingestion/'+p.jobId+'/embed',executionId:String($execution.id)}; })()) }}",
         "options": {}
       },
       "onError": "stopWorkflow"
@@ -681,7 +681,7 @@
       "parameters": {
         "mode": "raw",
         "includeOtherFields": false,
-        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'s05-ingestion-v1',jobId:p.jobId,documentId:p.documentId,sourceSha256:p.sourceSha256,pipelineVersion:p.pipelineVersion,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':complete',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'complete',method:'POST',path:'/api/internal/ingestion/'+p.jobId+'/complete',executionId:String($execution.id)}; })()) }}",
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'document-ingestion',jobId:p.jobId,documentId:p.documentId,sourceSha256:p.sourceSha256,pipelineVersion:p.pipelineVersion,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':complete',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'complete',method:'POST',path:'/api/internal/ingestion/'+p.jobId+'/complete',executionId:String($execution.id)}; })()) }}",
         "options": {}
       },
       "onError": "stopWorkflow"

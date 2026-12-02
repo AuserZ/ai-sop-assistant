@@ -283,7 +283,7 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
   if (access.kind !== "signed-in") {
     return (
       <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-4 py-10 sm:px-6">
-        <div className="rounded-[var(--radius-lg)] border border-[#e2e8f0] border-t-2 border-t-[#1d4ed8] bg-white p-6 shadow-[var(--shadow-elevated)]">
+        <div className="rounded-xl border border-border border-t-2 border-t-primary bg-card p-6 shadow-theme">
           <BrandMark />
           <h1 className="mt-5 text-2xl font-semibold text-[#0f172a]">Verify SOP</h1>
           {access.kind === "loading" && (
@@ -519,7 +519,7 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
                         <input
                           id={`issue-${issue.id}`}
                           type="checkbox"
-                          className="mt-1 h-5 w-5 shrink-0 accent-[#1d4ed8]"
+                          className="mt-1 h-5 w-5 shrink-0 accent-primary"
                           checked={checked}
                           disabled={Boolean(issue.resolvedAt) || doc.status !== "PENDING_VERIFICATION" || busy}
                           onChange={() => toggleIssue(issue.id)}
@@ -540,7 +540,7 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
                             {issue.pageIndex !== null && (
                               <button
                                 type="button"
-                                className="cp-instant inline-flex min-h-11 cursor-pointer items-center px-2 font-mono text-xs font-medium text-[#1d4ed8] underline underline-offset-4 hover:text-[#1e40af] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4ed8]"
+                                className="cp-instant inline-flex min-h-11 cursor-pointer items-center px-2 font-mono text-xs font-semibold text-primary underline underline-offset-4 hover:text-[#4338ca] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                                 onClick={() => {
                                   setSearchQuery("");
                                   setSelectedPage(issue.pageIndex!);

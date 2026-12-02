@@ -158,7 +158,7 @@ export async function dispatchJobs(database: JobDatabase = getDatabase(), send: 
       const now = Math.floor(Date.now() / 1000);
       const token = await sign({
         v: 1, workflow: workflowVersion, purpose: "dispatch", iss: "sop-app", aud: "sop-n8n", method: "POST",
-        path: "/webhook/sop-s03-probe-v1", jobId: job.id, attemptId: job.attemptId, attemptNumber: job.attemptNumber,
+        path: "/webhook/probe-health", jobId: job.id, attemptId: job.attemptId, attemptNumber: job.attemptNumber,
         dispatchNonce: job.dispatchNonce, scenario: job.scenario, jti: job.dispatchNonce,
         iat: now, nbf: now, exp: Math.min(now + workflowBounds.tokenSeconds, Math.floor(job.attemptDeadline.getTime() / 1000)),
       });
@@ -206,7 +206,7 @@ export async function dispatchIngestionJobs(database: JobDatabase = getDatabase(
       const now = Math.floor(Date.now() / 1000);
       const token = await sign({
         v: 1, workflow: ingestionWorkflowVersion, purpose: "dispatch", iss: "sop-app", aud: "sop-n8n", method: "POST",
-        path: "/webhook/sop-s05-ingestion-v1", jobId: job.id, documentId: job.documentId,
+        path: "/webhook/document-ingestion", jobId: job.id, documentId: job.documentId,
         sourceSha256: job.sourceSha256, pipelineVersion: job.pipelineVersion,
         attemptId: job.attemptId, attemptNumber: job.attemptNumber,
         dispatchNonce: job.dispatchNonce, jti: job.dispatchNonce,
@@ -261,7 +261,7 @@ export async function dispatchChatJobs(database: JobDatabase = getDatabase(), se
         iss: "sop-app",
         aud: "sop-n8n",
         method: "POST",
-        path: "/webhook/sop-s11-chat-v1",
+        path: "/webhook/chat-orchestration",
         jobId: job.id,
         conversationId: job.conversationId,
         requestKey: job.requestKey,

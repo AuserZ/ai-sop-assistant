@@ -1,8 +1,8 @@
 import { z } from "zod";
 
-export const workflowVersion = "s03-probe-v1";
-export const ingestionWorkflowVersion = "s05-ingestion-v1";
-export const chatWorkflowVersion = "s11-chat-v1";
+export const workflowVersion = "probe-health";
+export const ingestionWorkflowVersion = "document-ingestion";
+export const chatWorkflowVersion = "chat-orchestration";
 export const syntheticMarker = "S03_SYNTHETIC_VALIDATED";
 export const workflowBounds = {
   maximumAttempts: 3, maximumDispatches: 3, dispatchBatch: 5,
@@ -43,7 +43,7 @@ const identity = {
 };
 export const dispatchClaims = z.object({
   ...identity, iss: z.literal("sop-app"), aud: z.literal("sop-n8n"), purpose: z.literal("dispatch"),
-  path: z.literal("/webhook/sop-s03-probe-v1"), scenario: z.enum(["success", "validation_failure"]),
+  path: z.literal("/webhook/probe-health"), scenario: z.enum(["success", "validation_failure"]),
 }).strict();
 export const callbackClaims = z.object({
   ...identity, iss: z.literal("sop-n8n"), aud: z.literal("sop-app"),
@@ -85,7 +85,7 @@ export const ingestionDispatchClaims = z.object({
   iss: z.literal("sop-app"),
   aud: z.literal("sop-n8n"),
   purpose: z.literal("dispatch"),
-  path: z.literal("/webhook/sop-s05-ingestion-v1"),
+  path: z.literal("/webhook/document-ingestion"),
 }).strict();
 export type IngestionDispatchClaims = z.infer<typeof ingestionDispatchClaims>;
 
@@ -146,7 +146,7 @@ export const chatDispatchClaims = z.object({
   iss: z.literal("sop-app"),
   aud: z.literal("sop-n8n"),
   purpose: z.literal("dispatch"),
-  path: z.literal("/webhook/sop-s11-chat-v1"),
+  path: z.literal("/webhook/chat-orchestration"),
 }).strict();
 export type ChatDispatchClaims = z.infer<typeof chatDispatchClaims>;
 

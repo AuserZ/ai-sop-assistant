@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { chatWorkflowVersion } from "../../src/server/jobs/contracts";
 import {
   chatCallbackClaims,
   chatCallbackFromWorkflow,
@@ -8,7 +9,6 @@ import {
   chatHttpNodeUrl,
   chatIngressAccepts,
   chatWorkflow,
-  chatWorkflowId,
   chatWorkflowNode,
   evaluateChatCondition,
 } from "../workflows/chat-contract";
@@ -18,12 +18,12 @@ function dispatchPayload() {
   const dispatchNonce = randomUUID();
   return {
     v: 1,
-    workflow: "s11-chat-v1",
+    workflow: chatWorkflowVersion,
     purpose: "dispatch",
     iss: "sop-app",
     aud: "sop-n8n",
     method: "POST",
-    path: "/webhook/sop-s11-chat-v1",
+    path: "/webhook/chat-orchestration",
     jobId: randomUUID(),
     conversationId: randomUUID(),
     requestKey: randomUUID(),
@@ -109,10 +109,10 @@ describe("C1-C5/ADR08/18/19 exported S11 safe chat n8n workflow contract", () =>
     expect(chatWorkflow.nodes.some((node) => forbidden.includes(node.type))).toBe(false);
 
     const ingress = chatWorkflowNode("Signed dispatch");
-    expect(ingress.webhookId).toBe(chatWorkflowId);
+    expect(ingress.webhookId).toBe("chat-orchestration");
     expect(ingress.parameters).toMatchObject({
       httpMethod: "POST",
-      path: chatWorkflowId,
+      path: "chat-orchestration",
       authentication: "jwtAuth",
       responseMode: "onReceived",
     });
@@ -172,7 +172,7 @@ describe("C1-C5/ADR08/18/19 exported S11 safe chat n8n workflow contract", () =>
       const claims = chatCallbackClaims.parse(chatCallbackFromWorkflow(stage.build, payload));
       expect(claims).toMatchObject({
         v: 1,
-        workflow: "s11-chat-v1",
+        workflow: chatWorkflowVersion,
         purpose: stage.purpose,
         iss: "sop-n8n",
         aud: "sop-app",
@@ -223,13 +223,13 @@ describe("C1-C5/ADR08/18/19 exported S11 safe chat n8n workflow contract", () =>
     expect(chatWorkflow.connections["Call fail"]).toBeUndefined();
   });
 
-  it("registers sop-s11-chat-v1 in n8n bootstrap and chat dispatch/fixture flags in Docker Compose", () => {
+  it("registers workflow in n8n bootstrap and chat dispatch/fixture flags in Docker Compose", () => {
     const bootstrapSource = readFileSync("infra/n8n/bootstrap.mjs", "utf8");
-    expect(bootstrapSource).toContain(`{ id: "sop-s11-chat-v1", path: "/opt/sop/workflows/s11-chat.v1.json" }`);
+    expect(bootstrapSource).toContain(`{ id: "sop-unified-v1", path: "/opt/sop/workflows/sop-unified.v1.json" }`);
 
     const composeSource = readFileSync("docker-compose.yml", "utf8");
     expect(composeSource).toContain('CHAT_DISPATCH_ENABLED: "1"');
-    expect(composeSource).toContain("CHAT_DISPATCH_URL: http://n8n-main:5678/webhook/sop-s11-chat-v1");
+    expect(composeSource).toContain("CHAT_DISPATCH_URL: http://n8n-main:5678/webhook/chat-orchestration");
 
     const storageFixtureCompose = readFileSync("infra/storage-fixture/compose.yml", "utf8");
     expect(storageFixtureCompose).toContain('SOP_LOCAL_RETRIEVAL_FIXTURE_ENABLED: "1"');

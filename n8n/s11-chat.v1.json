@@ -14,7 +14,7 @@
       ],
       "parameters": {
         "httpMethod": "POST",
-        "path": "sop-s11-chat-v1",
+        "path": "chat-orchestration",
         "authentication": "jwtAuth",
         "responseMode": "onReceived",
         "options": {}
@@ -26,7 +26,7 @@
         }
       },
       "onError": "stopWorkflow",
-      "webhookId": "sop-s11-chat-v1"
+      "webhookId": "chat-orchestration"
     },
     {
       "id": "gate",
@@ -48,7 +48,7 @@
           "conditions": [
             {
               "id": "valid",
-              "leftValue": "={{ (() => { const p=$json.jwtPayload; const b=$json.body; const q=$json.query; const now=Math.floor(Date.now()/1000); const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i; return Boolean(p && typeof p==='object' && !Array.isArray(p) && b && typeof b==='object' && !Array.isArray(b) && Object.keys(b).length===0 && (q===undefined || (q && typeof q==='object' && !Array.isArray(q) && Object.keys(q).length===0)) && JSON.stringify(Object.keys(p).sort())===JSON.stringify([\"v\",\"workflow\",\"purpose\",\"iss\",\"aud\",\"method\",\"path\",\"jobId\",\"conversationId\",\"requestKey\",\"attemptId\",\"attemptNumber\",\"dispatchNonce\",\"jti\",\"iat\",\"nbf\",\"exp\"].sort()) && p.v===1 && p.workflow==='s11-chat-v1' && p.purpose==='dispatch' && p.iss==='sop-app' && p.aud==='sop-n8n' && p.method==='POST' && p.path==='/webhook/sop-s11-chat-v1' && [p.jobId,p.conversationId,p.requestKey,p.attemptId,p.dispatchNonce].every(v=>typeof v==='string'&&uuid.test(v)) && p.jti===p.dispatchNonce && Number.isInteger(p.attemptNumber) && p.attemptNumber>=1 && p.attemptNumber<=3 && [p.iat,p.nbf,p.exp].every(Number.isInteger) && p.iat<=now+3 && p.iat>=now-60 && p.nbf<=p.iat && p.nbf<=now+3 && p.exp>now-3 && p.exp>p.iat && p.exp-p.iat<=60); })() }}",
+              "leftValue": "={{ (() => { const p=$json.jwtPayload; const b=$json.body; const q=$json.query; const now=Math.floor(Date.now()/1000); const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i; return Boolean(p && typeof p==='object' && !Array.isArray(p) && b && typeof b==='object' && !Array.isArray(b) && Object.keys(b).length===0 && (q===undefined || (q && typeof q==='object' && !Array.isArray(q) && Object.keys(q).length===0)) && JSON.stringify(Object.keys(p).sort())===JSON.stringify([\"v\",\"workflow\",\"purpose\",\"iss\",\"aud\",\"method\",\"path\",\"jobId\",\"conversationId\",\"requestKey\",\"attemptId\",\"attemptNumber\",\"dispatchNonce\",\"jti\",\"iat\",\"nbf\",\"exp\"].sort()) && p.v===1 && p.workflow==='chat-orchestration' && p.purpose==='dispatch' && p.iss==='sop-app' && p.aud==='sop-n8n' && p.method==='POST' && p.path==='/webhook/chat-orchestration' && [p.jobId,p.conversationId,p.requestKey,p.attemptId,p.dispatchNonce].every(v=>typeof v==='string'&&uuid.test(v)) && p.jti===p.dispatchNonce && Number.isInteger(p.attemptNumber) && p.attemptNumber>=1 && p.attemptNumber<=3 && [p.iat,p.nbf,p.exp].every(Number.isInteger) && p.iat<=now+3 && p.iat>=now-60 && p.nbf<=p.iat && p.nbf<=now+3 && p.exp>now-3 && p.exp>p.iat && p.exp-p.iat<=60); })() }}",
               "rightValue": true,
               "operator": {
                 "type": "boolean",
@@ -90,7 +90,7 @@
       "parameters": {
         "mode": "raw",
         "includeOtherFields": false,
-        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'s11-chat-v1',purpose:'claim',iss:'sop-n8n',aud:'sop-app',method:'POST',path:'/api/internal/chat/'+p.jobId+'/claim',jobId:p.jobId,conversationId:p.conversationId,requestKey:p.requestKey,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,executionId:String($execution.id),jti:p.attemptId+':'+$execution.id+':claim',iat:now,nbf:now,exp:now+60}; })()) }}",
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'chat-orchestration',purpose:'claim',iss:'sop-n8n',aud:'sop-app',method:'POST',path:'/api/internal/chat/'+p.jobId+'/claim',jobId:p.jobId,conversationId:p.conversationId,requestKey:p.requestKey,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,executionId:String($execution.id),jti:p.attemptId+':'+$execution.id+':claim',iat:now,nbf:now,exp:now+60}; })()) }}",
         "options": {}
       },
       "onError": "stopWorkflow"
@@ -174,7 +174,7 @@
       "parameters": {
         "mode": "raw",
         "includeOtherFields": false,
-        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'s11-chat-v1',purpose:'retrieve',iss:'sop-n8n',aud:'sop-app',method:'POST',path:'/api/internal/chat/'+p.jobId+'/retrieve',jobId:p.jobId,conversationId:p.conversationId,requestKey:p.requestKey,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,executionId:String($execution.id),jti:p.attemptId+':'+$execution.id+':retrieve',iat:now,nbf:now,exp:now+60}; })()) }}",
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'chat-orchestration',purpose:'retrieve',iss:'sop-n8n',aud:'sop-app',method:'POST',path:'/api/internal/chat/'+p.jobId+'/retrieve',jobId:p.jobId,conversationId:p.conversationId,requestKey:p.requestKey,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,executionId:String($execution.id),jti:p.attemptId+':'+$execution.id+':retrieve',iat:now,nbf:now,exp:now+60}; })()) }}",
         "options": {}
       },
       "onError": "stopWorkflow"
@@ -293,7 +293,7 @@
       "parameters": {
         "mode": "raw",
         "includeOtherFields": false,
-        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'s11-chat-v1',purpose:'generate',iss:'sop-n8n',aud:'sop-app',method:'POST',path:'/api/internal/chat/'+p.jobId+'/generate',jobId:p.jobId,conversationId:p.conversationId,requestKey:p.requestKey,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,executionId:String($execution.id),jti:p.attemptId+':'+$execution.id+':generate',iat:now,nbf:now,exp:now+60}; })()) }}",
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'chat-orchestration',purpose:'generate',iss:'sop-n8n',aud:'sop-app',method:'POST',path:'/api/internal/chat/'+p.jobId+'/generate',jobId:p.jobId,conversationId:p.conversationId,requestKey:p.requestKey,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,executionId:String($execution.id),jti:p.attemptId+':'+$execution.id+':generate',iat:now,nbf:now,exp:now+60}; })()) }}",
         "options": {}
       },
       "onError": "stopWorkflow"
@@ -412,7 +412,7 @@
       "parameters": {
         "mode": "raw",
         "includeOtherFields": false,
-        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'s11-chat-v1',purpose:'validate',iss:'sop-n8n',aud:'sop-app',method:'POST',path:'/api/internal/chat/'+p.jobId+'/validate',jobId:p.jobId,conversationId:p.conversationId,requestKey:p.requestKey,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,executionId:String($execution.id),jti:p.attemptId+':'+$execution.id+':validate',iat:now,nbf:now,exp:now+60}; })()) }}",
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'chat-orchestration',purpose:'validate',iss:'sop-n8n',aud:'sop-app',method:'POST',path:'/api/internal/chat/'+p.jobId+'/validate',jobId:p.jobId,conversationId:p.conversationId,requestKey:p.requestKey,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,executionId:String($execution.id),jti:p.attemptId+':'+$execution.id+':validate',iat:now,nbf:now,exp:now+60}; })()) }}",
         "options": {}
       },
       "onError": "stopWorkflow"
@@ -496,7 +496,7 @@
       "parameters": {
         "mode": "raw",
         "includeOtherFields": false,
-        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'s11-chat-v1',purpose:'fail',iss:'sop-n8n',aud:'sop-app',method:'POST',path:'/api/internal/chat/'+p.jobId+'/fail',jobId:p.jobId,conversationId:p.conversationId,requestKey:p.requestKey,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,executionId:String($execution.id),jti:p.attemptId+':'+$execution.id+':fail',iat:now,nbf:now,exp:now+60}; })()) }}",
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'chat-orchestration',purpose:'fail',iss:'sop-n8n',aud:'sop-app',method:'POST',path:'/api/internal/chat/'+p.jobId+'/fail',jobId:p.jobId,conversationId:p.conversationId,requestKey:p.requestKey,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,executionId:String($execution.id),jti:p.attemptId+':'+$execution.id+':fail',iat:now,nbf:now,exp:now+60}; })()) }}",
         "options": {}
       },
       "onError": "stopWorkflow"

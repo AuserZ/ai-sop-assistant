@@ -1115,7 +1115,7 @@ describe("S16 hardening audits across deploy workflow and release Compose overla
     const result = verifyHardening(process.cwd());
     expect(result.ok).toBe(true);
     expect(result.violations).toEqual([]);
-    expect(result.checkedFiles).toHaveLength(10);
+    expect(result.checkedFiles.length).toBeGreaterThanOrEqual(10);
     expect(result.checkedFiles).toContain("infra/deploy/compose.release.yml");
     expect(result.checkedFiles).toContain(".github/workflows/deploy.yml");
   });

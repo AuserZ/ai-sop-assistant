@@ -421,7 +421,7 @@ describe("S11 chat SSE serialization, safety, and contracts (C1-C5, ADR 18/19)",
       iss: "sop-app",
       aud: "sop-n8n",
       method: "POST",
-      path: "/webhook/sop-s11-chat-v1",
+      path: "/webhook/chat-orchestration",
       jobId,
       conversationId,
       requestKey,
@@ -484,8 +484,8 @@ describe("S11 chat SSE serialization, safety, and contracts (C1-C5, ADR 18/19)",
     expect(
       chatDispatchEnabled({ CHAT_DISPATCH_ENABLED: "1", NEXT_PHASE: "phase-production-build" }),
     ).toBe(false);
-    expect(chatDispatchUrl({ CHAT_DISPATCH_URL: "http://n8n:5678/webhook/sop-s11-chat-v1" })).toBe(
-      "http://n8n:5678/webhook/sop-s11-chat-v1",
+    expect(chatDispatchUrl({ CHAT_DISPATCH_URL: "http://n8n:5678/webhook/chat-orchestration" })).toBe(
+      "http://n8n:5678/webhook/chat-orchestration",
     );
     expect(() =>
       chatDispatchUrl({ CHAT_DISPATCH_URL: "http://n8n:5678/webhook/wrong-path" }),

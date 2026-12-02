@@ -1,7 +1,7 @@
 import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { SignJWT, importPKCS8 } from "jose";
 import { beforeAll, describe, expect, it } from "vitest";
-import { callbackClaims, parseEventCursor, syntheticMarker, workflowBounds } from "../../src/server/jobs/contracts";
+import { callbackClaims, parseEventCursor, syntheticMarker, workflowBounds, workflowVersion } from "../../src/server/jobs/contracts";
 import { probeCallbackDelayMilliseconds, workflowDispatcherEnabled, workflowDispatchUrl, workflowProbeEnabled } from "../../src/server/jobs/config";
 import { verifyCallback } from "../../src/server/jobs/signatures";
 import { serializeWorkflowEvent } from "../../src/server/jobs/stream";
@@ -13,7 +13,7 @@ beforeAll(async () => { signingKey = await importPKCS8(keys.privateKey, "RS256")
 function claims() {
   const now = Math.floor(Date.now() / 1000);
   const jobId = randomUUID();
-  return { v: 1, workflow: "s03-probe-v1", jobId, attemptId: randomUUID(), attemptNumber: 1,
+  return { v: 1, workflow: workflowVersion, jobId, attemptId: randomUUID(), attemptNumber: 1,
     dispatchNonce: randomUUID(), jti: randomUUID(), iat: now, nbf: now, exp: now + 30,
     iss: "sop-n8n", aud: "sop-app", purpose: "callback", method: "POST",
     path: `/api/internal/jobs/${jobId}/callback`, executionId: "synthetic-execution", step: 2, outcome: "pass" };
@@ -43,8 +43,8 @@ describe("ADR08/19 signed workflow boundary and safe event contracts", () => {
     for (const env of [{}, { SOP_WORKFLOW_PROBE_ENABLED: "1", AUTH_BASE_URL: "https://sop.example.invalid" }, { SOP_WORKFLOW_PROBE_ENABLED: "0", AUTH_BASE_URL: "http://localhost:3000" }]) {
       expect(workflowProbeEnabled(env)).toBe(false);
     }
-    expect(workflowDispatchUrl({ WORKFLOW_DISPATCH_URL: "http://n8n-main:5678/webhook/sop-s03-probe-v1" })).toContain("n8n-main");
-    for (const url of ["http://user:password@n8n-main:5678/webhook/sop-s03-probe-v1", "http://n8n-main/other", "http://n8n-main/webhook/sop-s03-probe-v1?target=evil"]) {
+    expect(workflowDispatchUrl({ WORKFLOW_DISPATCH_URL: "http://n8n-main:5678/webhook/probe-health" })).toContain("n8n-main");
+    for (const url of ["http://user:password@n8n-main:5678/webhook/probe-health", "http://n8n-main/other", "http://n8n-main/webhook/probe-health?target=evil"]) {
       expect(() => workflowDispatchUrl({ WORKFLOW_DISPATCH_URL: url })).toThrow();
     }
   });

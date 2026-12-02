@@ -5,10 +5,9 @@ import {
   AlertCircle,
   Archive,
   Check,
+  ChevronRight,
   Loader2,
-  MessageSquare,
   Pencil,
-  Plus,
   Search,
   X,
 } from "lucide-react";
@@ -46,6 +45,7 @@ function formatConversationTimestamp(iso: string): string {
     day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
+    hour12: false,
   }).format(date);
 }
 
@@ -161,12 +161,11 @@ function HistoryListContent({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center justify-between gap-2 border-b border-[#e2e8f0] px-3 py-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <MessageSquare className="h-4 w-4 shrink-0 text-[#475569]" strokeWidth={1.5} aria-hidden="true" />
-          <h2 className="truncate text-sm font-semibold text-[#0f172a]">Conversations</h2>
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
+      <div className="flex items-center justify-between gap-2 border-b border-hairline px-4 py-3">
+        <h2 className="truncate text-xs font-bold uppercase tracking-wider text-muted-foreground">
+          Manage History
+        </h2>
+        <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
             onClick={() => {
@@ -174,9 +173,10 @@ function HistoryListContent({
               onClose?.();
             }}
             aria-label="Start new conversation"
-            className={buttonClass("secondary", "icon")}
+            className="cp-control inline-flex min-h-11 cursor-pointer items-center gap-1 bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground hover:bg-[#262626]"
           >
-            <Plus className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+            <span>New chat</span>
+            <ChevronRight className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
           </button>
           {onClose && (
             <button
@@ -185,7 +185,7 @@ function HistoryListContent({
               aria-label="Close conversation history"
               className={buttonClass("ghost", "icon")}
             >
-              <X className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+              <X className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
             </button>
           )}
         </div>
@@ -196,7 +196,7 @@ function HistoryListContent({
           event.preventDefault();
           onSearchSubmit(searchQuery);
         }}
-        className="border-b border-[#e2e8f0] p-3"
+        className="border-b border-hairline p-3"
       >
         <label htmlFor={searchInputId} className="sr-only">
           Search conversations
@@ -204,8 +204,8 @@ function HistoryListContent({
         <div className="flex items-center gap-1.5">
           <div className="relative min-w-0 flex-1">
             <Search
-              className="pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-[#64748b]"
-              strokeWidth={1.5}
+              className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+              strokeWidth={1.75}
               aria-hidden="true"
             />
             <input
@@ -215,7 +215,7 @@ function HistoryListContent({
               value={searchQuery}
               onChange={(event) => onSearchQueryChange(event.target.value)}
               placeholder="Search conversations"
-              className="cp-control min-h-11 w-full rounded-[var(--radius-md)] border border-[#cbd5e1] bg-white pr-3 pl-8 text-sm text-[#0f172a] placeholder:text-[#64748b] focus-visible:border-[#1d4ed8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4ed8]"
+              className="cp-control min-h-11 w-full border border-border bg-card pr-3 pl-9 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             />
           </div>
           {searchQuery.trim().length > 0 && (
@@ -228,28 +228,28 @@ function HistoryListContent({
               }}
               className={buttonClass("ghost", "icon")}
             >
-              <X className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+              <X className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
             </button>
           )}
         </div>
       </form>
 
       {statusNotice && (
-        <p role="status" aria-live="polite" className="border-b border-[#a7f3d0] bg-[#ecfdf5] px-3 py-2 text-xs text-[#065f46]">
+        <p role="status" aria-live="polite" className="border-b border-[#a7f3d0] bg-[#ecfdf5] px-3 py-2 text-xs font-medium text-[#065f46]">
           {statusNotice}
         </p>
       )}
 
       {mutationError && (
-        <div role="alert" className="border-b border-[#fecaca] bg-[#fef2f2] px-3 py-2 text-xs text-[#991b1b]">
+        <div role="alert" className="border-b border-[#fecaca] bg-[#fef2f2] px-3 py-2 text-xs font-medium text-[#991b1b]">
           {mutationError}
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-2">
+      <div className="min-h-0 flex-1 overflow-y-auto p-2.5">
         {loading && conversations.length === 0 && (
-          <p role="status" className="flex items-center gap-2 px-2 py-4 text-xs text-[#475569]">
-            <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.5} aria-hidden="true" />
+          <p role="status" className="flex items-center gap-2 px-2 py-4 text-xs text-muted-foreground">
+            <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.75} aria-hidden="true" />
             <span>Loading conversations...</span>
           </p>
         )}
@@ -257,10 +257,10 @@ function HistoryListContent({
         {error && (
           <div
             role="alert"
-            className="space-y-2 rounded-[var(--radius-md)] border border-[#fecaca] bg-[#fef2f2] p-3 text-xs text-[#991b1b]"
+            className="space-y-2 border border-[#fecaca] bg-[#fef2f2] p-3 text-xs text-[#991b1b]"
           >
             <div className="flex items-start gap-2">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
               <span>{error}</span>
             </div>
             <button
@@ -278,7 +278,7 @@ function HistoryListContent({
         )}
 
         {!loading && !error && conversations.length === 0 && (
-          <p className="px-2 py-6 text-center text-xs text-[#64748b]">
+          <p className="px-2 py-6 text-center text-xs text-muted-foreground">
             {searchQuery.trim().length > 0
               ? "No conversations match your search."
               : "Your saved conversations will appear here."}
@@ -299,7 +299,7 @@ function HistoryListContent({
                   <li
                     key={conversation.id}
                     data-testid={`conversation-edit-${conversation.id}`}
-                    className="rounded-[var(--radius-md)] border border-[#bfdbfe] bg-[#eff6ff] p-2"
+                    className="border border-border bg-muted p-2.5"
                   >
                     <form
                       onSubmit={(event) => {
@@ -326,7 +326,7 @@ function HistoryListContent({
                             cancelRename();
                           }
                         }}
-                        className="cp-control min-h-11 w-full rounded-[var(--radius-sm)] border border-[#cbd5e1] bg-white px-2.5 py-2 text-sm text-[#0f172a] focus-visible:border-[#1d4ed8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4ed8]"
+                        className="cp-control min-h-11 w-full border border-border bg-card px-2.5 py-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                       />
                       <div className="flex items-center gap-1.5">
                         <button
@@ -335,9 +335,9 @@ function HistoryListContent({
                           className={buttonClass("primary", "default", "flex-1")}
                         >
                           {isMutating ? (
-                            <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.5} aria-hidden="true" />
+                            <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.75} aria-hidden="true" />
                           ) : (
-                            <Check className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+                            <Check className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                           )}
                           <span>Save</span>
                         </button>
@@ -360,7 +360,7 @@ function HistoryListContent({
                   <li
                     key={conversation.id}
                     data-testid={`conversation-archive-confirm-${conversation.id}`}
-                    className="space-y-2 rounded-[var(--radius-md)] border border-[#fecaca] bg-[#fef2f2] p-2.5"
+                    className="space-y-2 border border-[#fecaca] bg-[#fef2f2] p-2.5"
                   >
                     <p className="break-words text-xs font-medium text-[#991b1b]">
                       Archive &ldquo;{conversation.title}&rdquo;? It will be removed from your history list.
@@ -373,9 +373,9 @@ function HistoryListContent({
                         className={buttonClass("destructive", "default", "flex-1")}
                       >
                         {isMutating ? (
-                          <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.5} aria-hidden="true" />
+                          <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.75} aria-hidden="true" />
                         ) : (
-                          <Archive className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+                          <Archive className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                         )}
                         <span>Archive</span>
                       </button>
@@ -396,10 +396,10 @@ function HistoryListContent({
                 <li
                   key={conversation.id}
                   data-conversation-row={conversation.id}
-                  className={`rounded-[var(--radius-md)] border ${
+                  className={`border-l-2 ${
                     isActive
-                      ? "border-[#bfdbfe] bg-[#eff6ff]"
-                      : "border-transparent hover:border-[#e2e8f0] hover:bg-[#f8fafc]"
+                      ? "border-vermilion bg-muted"
+                      : "border-transparent hover:bg-muted"
                   }`}
                 >
                   <div className="flex items-start gap-1">
@@ -412,17 +412,17 @@ function HistoryListContent({
                         onSelectConversation(conversation.id);
                         onClose?.();
                       }}
-                      className="cp-instant min-h-11 min-w-0 flex-1 cursor-pointer rounded-[var(--radius-md)] px-2.5 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4ed8]"
+                      className="cp-instant min-h-11 min-w-0 flex-1 cursor-pointer px-2.5 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                     >
                       <span
                         className={`block truncate text-sm ${
-                          isActive ? "font-semibold text-[#1d4ed8]" : "font-medium text-[#0f172a]"
+                          isActive ? "font-bold text-foreground" : "font-medium text-foreground"
                         }`}
                       >
                         {conversation.title}
                       </span>
                       {timestampLabel && (
-                        <span className="tabular-nums mt-0.5 block font-mono text-[11px] text-[#64748b]">
+                        <span className="tabular-nums mt-0.5 block font-mono text-[11px] text-muted-foreground">
                           {timestampLabel}
                         </span>
                       )}
@@ -435,7 +435,7 @@ function HistoryListContent({
                         onClick={() => startRename(conversation)}
                         className={buttonClass("ghost", "icon")}
                       >
-                        <Pencil className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+                        <Pencil className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                       </button>
                       <button
                         type="button"
@@ -447,9 +447,9 @@ function HistoryListContent({
                           setStatusNotice(null);
                           setArchivingConfirmId(conversation.id);
                         }}
-                        className={buttonClass("ghost", "icon", "hover:text-[#991b1b]")}
+                        className={buttonClass("ghost", "icon", "hover:text-destructive")}
                       >
-                        <Archive className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+                        <Archive className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                       </button>
                     </div>
                   </div>
@@ -460,7 +460,7 @@ function HistoryListContent({
         )}
 
         {hasMore && (
-          <div className="mt-2 pt-2 border-t border-[#e2e8f0]">
+          <div className="mt-2 border-t border-hairline pt-2">
             <button
               type="button"
               disabled={loadingMore}
@@ -469,7 +469,7 @@ function HistoryListContent({
               className={buttonClass("secondary", "default", "w-full")}
             >
               {loadingMore && (
-                <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.5} aria-hidden="true" />
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.75} aria-hidden="true" />
               )}
               <span>{loadingMore ? "Loading..." : "Load more"}</span>
             </button>
@@ -503,7 +503,7 @@ export function ConversationHistoryPanel(props: ConversationHistoryPanelProps) {
         <aside
           aria-label="Conversation history"
           data-testid="conversation-history-panel"
-          className="hidden lg:sticky lg:top-6 lg:flex lg:max-h-[calc(100vh-8rem)] lg:w-64 lg:shrink-0 lg:flex-col lg:rounded-[var(--radius-lg)] lg:border lg:border-[#e2e8f0] lg:bg-white lg:shadow-[var(--shadow-surface)]"
+          className="hidden lg:flex lg:w-72 lg:shrink-0 lg:flex-col lg:border-r lg:border-hairline lg:bg-card"
         >
           <HistoryListContent idPrefix="desktop" {...props} />
         </aside>
@@ -520,12 +520,12 @@ export function ConversationHistoryPanel(props: ConversationHistoryPanelProps) {
           <div
             aria-hidden="true"
             onClick={onCloseMobile}
-            className="fixed inset-0 bg-[#0f172a]/35 backdrop-blur-[1px]"
+            className="fixed inset-0 bg-[#111111]/40"
           />
           <div
             ref={mobileDrawerRef}
             tabIndex={-1}
-            className="cp-drawer relative z-10 flex h-full w-[min(19rem,calc(100vw-2rem))] max-w-full flex-col border-r border-[#e2e8f0] bg-white shadow-[var(--shadow-elevated)] outline-none"
+            className="cp-drawer relative z-10 flex h-full w-[min(19rem,calc(100vw-2rem))] max-w-full flex-col border-r border-border bg-card shadow-vermilion-sm outline-none"
           >
             <HistoryListContent idPrefix="mobile" {...props} onClose={onCloseMobile} />
           </div>

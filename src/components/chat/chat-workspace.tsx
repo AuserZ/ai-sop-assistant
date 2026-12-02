@@ -4,20 +4,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
-  BookOpen,
+  ChevronRight,
   ExternalLink,
-  FileText,
   History,
   Loader2,
-  PanelLeftClose,
-  PanelLeftOpen,
-  RotateCcw,
-  SendHorizontal,
-  ShieldCheck,
+  SlidersHorizontal,
   X,
 } from "lucide-react";
 import { z } from "zod";
 import { accountSchema, buttonClassName, type Account } from "@/components/auth/client";
+import { listLibraryDocuments } from "@/components/documents/client";
 import { AppShell } from "@/components/layout/app-shell";
 import { BrandMark, buttonClass, StatusBadge } from "@/components/ui/primitives";
 import {
@@ -70,6 +66,11 @@ type InspectedCitation = {
   fileName: string | null;
   statusText: string;
 };
+
+type ActiveSopSummary = {
+  activeCount: number;
+  hasMore: boolean;
+} | null;
 
 async function readCurrentAccount(signal: AbortSignal): Promise<AuthState | null> {
   try {
@@ -158,7 +159,7 @@ export function ChatWorkspace() {
   const [listError, setListError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [appliedSearchQuery, setAppliedSearchQuery] = useState("");
-  const [desktopHistoryOpen, setDesktopHistoryOpen] = useState(true);
+  const [desktopHistoryOpen, setDesktopHistoryOpen] = useState(false);
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
   const [questionInput, setQuestionInput] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -166,6 +167,7 @@ export function ChatWorkspace() {
   const [streamFailure, setStreamFailure] = useState<StreamFailureState | null>(null);
   const [inspectedCitation, setInspectedCitation] = useState<InspectedCitation | null>(null);
   const [openingSource, setOpeningSource] = useState(false);
+  const [activeSops, setActiveSops] = useState<ActiveSopSummary>(null);
   const [metrics, setMetrics] = useState<TurnMetrics>({
     firstProgressMs: null,
     firstAnswerMs: null,
@@ -176,6 +178,7 @@ export function ChatWorkspace() {
   const sourceAbortRef = useRef<AbortController | null>(null);
   const detailAbortRef = useRef<AbortController | null>(null);
   const listAbortRef = useRef<AbortController | null>(null);
+  const activeSopsAbortRef = useRef<AbortController | null>(null);
   const mobileHistoryTriggerRef = useRef<HTMLButtonElement | null>(null);
   const conversationIdRef = useRef<string | null>(null);
   const selectionSeqRef = useRef(0);
@@ -210,8 +213,11 @@ export function ChatWorkspace() {
     startNewChat();
     listAbortRef.current?.abort();
     listAbortRef.current = null;
+    activeSopsAbortRef.current?.abort();
+    activeSopsAbortRef.current = null;
     setConversations([]);
     setNextCursor(null);
+    setActiveSops(null);
     setSearchQuery("");
     setAppliedSearchQuery("");
     setQuestionInput("");
@@ -428,9 +434,21 @@ export function ChatWorkspace() {
     if (storedId) {
       openConversation(storedId);
     }
+
+    const sopsController = new AbortController();
+    activeSopsAbortRef.current = sopsController;
+    void listLibraryDocuments({}, sopsController.signal)
+      .then((response) => {
+        if (sopsController.signal.aborted) return;
+        const activeCount = response.items.filter((item) => item.status === "ACTIVE").length;
+        setActiveSops({ activeCount, hasMore: response.nextCursor !== null });
+      })
+      .catch(() => undefined);
+
     return () => {
       detailAbortRef.current?.abort();
       listAbortRef.current?.abort();
+      sopsController.abort();
     };
     // Initial sign-in hydration runs once per signed-in transition.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -442,6 +460,7 @@ export function ChatWorkspace() {
       sourceAbortRef.current?.abort();
       detailAbortRef.current?.abort();
       listAbortRef.current?.abort();
+      activeSopsAbortRef.current?.abort();
     };
   }, []);
 
@@ -754,18 +773,18 @@ export function ChatWorkspace() {
   if (auth.kind !== "signed-in") {
     return (
       <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-4 py-10 sm:px-6">
-        <div className="rounded-[var(--radius-lg)] border border-[#e2e8f0] bg-white p-6">
+        <div className="border border-border bg-card p-6 shadow-vermilion">
           <BrandMark />
-          <h1 className="mt-5 text-2xl font-semibold text-[#0f172a]">SOP Chat</h1>
+          <h1 className="mt-5 font-heading text-2xl font-bold text-foreground">SOP Assistant</h1>
           {auth.kind === "loading" && (
-            <p role="status" className="mt-4 flex items-center gap-2 text-sm text-[#475569]">
-              <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.5} aria-hidden="true" />
+            <p role="status" className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.75} aria-hidden="true" />
               <span>Checking sign-in...</span>
             </p>
           )}
           {auth.kind === "anonymous" && (
             <div className="mt-4 space-y-4">
-              <p className="text-sm text-[#475569]">
+              <p className="text-sm text-muted-foreground">
                 Sign in with your invited company account to ask questions against verified SOPs.
               </p>
               <Link href="/sign-in" className={buttonClass("primary", "default", "w-full")}>
@@ -775,7 +794,7 @@ export function ChatWorkspace() {
           )}
           {auth.kind === "error" && (
             <div className="mt-4 space-y-4">
-              <p role="alert" className="rounded-[var(--radius-md)] border border-[#fecaca] bg-[#fef2f2] p-3 text-sm text-[#991b1b]">
+              <p role="alert" className="border border-[#fecaca] bg-[#fef2f2] p-3 text-sm text-[#991b1b]">
                 Sign-in status is temporarily unavailable.
               </p>
               <button
@@ -802,6 +821,15 @@ export function ChatWorkspace() {
       user={auth.user}
       activeMenu="chat"
       onSignedOut={clearChatSessionState}
+      sidebarChat={{
+        conversations,
+        activeConversationId: conversationId,
+        onSelectConversation: (id) => {
+          if (id === conversationId && !loadingHistory) return;
+          openConversation(id);
+        },
+        onNewChat: startNewChat,
+      }}
       mainDataAttributes={{
         "data-chat-workspace": "ready",
         "data-conversation-id": conversationId ?? "",
@@ -810,28 +838,38 @@ export function ChatWorkspace() {
         "data-first-answer-ms": metrics.firstAnswerMs ?? "",
         "data-completed-ms": metrics.completedMs ?? "",
       }}
-      mainClassName="mx-auto flex w-full min-w-0 max-w-7xl flex-1 flex-col px-4 py-6 outline-none sm:px-6 sm:py-8"
+      mainClassName="flex min-h-screen w-full min-w-0 flex-1 flex-col bg-background outline-none"
     >
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e2e8f0] pb-4">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-semibold text-[#0f172a]">SOP Assistant</h1>
-          <p className="mt-1 truncate text-sm text-[#475569]">
-            {conversationTitle
-              ? conversationTitle
-              : "Answers are verified strictly against active SOP documents."}
-          </p>
+      <header className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-hairline bg-card px-4 py-2.5 sm:px-6">
+        <div className="flex min-w-0 items-center gap-3">
+          <h1 className="truncate font-sans text-base font-bold text-foreground sm:text-lg">
+            {conversationTitle ? conversationTitle : "SOP Assistant"}
+          </h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center gap-2 border border-hairline bg-card px-3 py-1.5 text-xs text-muted-foreground">
+            <span aria-hidden="true" className="h-2 w-2 shrink-0 bg-[#15803d]" />
+            <span>
+              Answers use{" "}
+              <strong className="tabular-nums font-bold text-foreground">
+                {activeSops === null
+                  ? "active"
+                  : `${activeSops.activeCount}${activeSops.hasMore ? "+" : ""} active`}
+              </strong>{" "}
+              SOPs only
+            </span>
+          </div>
+
           <button
             ref={mobileHistoryTriggerRef}
             type="button"
             onClick={() => setMobileHistoryOpen(true)}
             aria-expanded={mobileHistoryOpen}
             data-testid="mobile-history-toggle"
-            className={buttonClass("secondary", "default", "lg:hidden")}
+            className={buttonClass("secondary", "sm", "lg:hidden")}
           >
-            <History className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+            <History className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
             <span>History</span>
           </button>
 
@@ -840,38 +878,15 @@ export function ChatWorkspace() {
             onClick={() => setDesktopHistoryOpen((open) => !open)}
             aria-expanded={desktopHistoryOpen}
             data-testid="desktop-history-toggle"
-            className={buttonClass("secondary", "default", "hidden lg:inline-flex")}
+            className={buttonClass("secondary", "sm", "hidden lg:inline-flex")}
           >
-            {desktopHistoryOpen ? (
-              <PanelLeftClose className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-            ) : (
-              <PanelLeftOpen className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-            )}
-            <span>{desktopHistoryOpen ? "Hide history" : "History"}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={startNewChat}
-            className={buttonClass("secondary")}
-          >
-            <RotateCcw className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-            <span>New chat</span>
+            <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+            <span>{desktopHistoryOpen ? "Hide manager" : "Manage history"}</span>
           </button>
         </div>
       </header>
 
-      {historyError && (
-        <div
-          role="alert"
-          className="mt-4 flex items-start gap-2 rounded-[var(--radius-md)] border border-[#fecaca] bg-[#fef2f2] p-4 text-sm text-[#991b1b]"
-        >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-          <span>{historyError}</span>
-        </div>
-      )}
-
-      <div className="mt-6 flex min-w-0 flex-1 flex-col gap-6 lg:flex-row lg:items-start">
+      <div className="flex min-h-0 flex-1">
         <ConversationHistoryPanel
           conversations={conversations}
           activeConversationId={conversationId}
@@ -917,354 +932,402 @@ export function ChatWorkspace() {
         />
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <section
-            aria-label="Current session messages"
-            className="mx-auto w-full max-w-[68ch] flex-1 space-y-5"
-            data-testid="chat-messages-list"
-          >
-            {loadingHistory && (
-              <p role="status" className="flex items-center gap-2 text-sm text-[#475569]">
-                <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.5} aria-hidden="true" />
-                <span>Loading current session...</span>
-              </p>
-            )}
-
-            {!loadingHistory && messages.length === 0 && !submitting && !streamFailure && (
-              <div
-                data-testid="chat-empty-state"
-                className="flex flex-col items-center px-4 py-12 text-center"
+          <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-8 sm:py-8">
+            <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 xl:flex-row xl:items-start">
+              <section
+                aria-label="Current session messages"
+                className="min-w-0 flex-1 space-y-6"
+                data-testid="chat-messages-list"
               >
-                <span
-                  aria-hidden="true"
-                  className="flex h-11 w-11 items-center justify-center rounded-[var(--radius-lg)] border border-[#bfdbfe] bg-[#eff6ff] text-[#1d4ed8]"
-                >
-                  <BookOpen className="h-5 w-5" strokeWidth={1.5} />
-                </span>
-                <h2 className="mt-4 text-base font-semibold text-[#0f172a]">
-                  Ask about any active SOP
-                </h2>
-                <p className="mt-1.5 max-w-[46ch] text-sm leading-relaxed text-[#475569]">
-                  Ask a procedural or specification question from an active company SOP to begin.
-                </p>
-              </div>
-            )}
-
-            {messages.map((message) => {
-              if (message.role === "user") {
-                return (
-                  <article
-                    key={message.id}
-                    data-message-role="user"
-                    className="ml-auto max-w-[88%] rounded-[var(--radius-lg)] border border-[#bfdbfe] bg-[#eff6ff] px-4 py-3.5 text-sm text-[#0f172a] shadow-[var(--shadow-surface)] sm:max-w-[54ch] sm:text-base"
+                {historyError && (
+                  <div
+                    role="alert"
+                    className="flex items-start gap-2 border border-[#fecaca] bg-[#fef2f2] p-4 text-sm text-[#991b1b]"
                   >
-                    <p className="text-xs font-medium text-[#1e40af]">You</p>
-                    <p className="mt-1 whitespace-pre-wrap break-words leading-relaxed">
-                      {message.content}
-                    </p>
-                  </article>
-                );
-              }
-
-              if (message.validationStatus === "NO_EVIDENCE") {
-                return (
-                  <article
-                    key={message.id}
-                    data-message-role="assistant"
-                    data-outcome="no_evidence"
-                    className="max-w-[68ch] rounded-[var(--radius-lg)] border border-[#e2e8f0] bg-white p-4 text-[#0f172a] shadow-[var(--shadow-surface)]"
-                  >
-                    <p className="text-xs font-medium text-[#475569]">SOP Assistant</p>
-                    <p className="mt-2 text-sm font-medium text-[#0f172a] sm:text-base">
-                      {chatNoEvidenceText}
-                    </p>
-                  </article>
-                );
-              }
-
-              return (
-                <article
-                  key={message.id}
-                  data-message-role="assistant"
-                  data-outcome="completed"
-                  className="max-w-[68ch] rounded-[var(--radius-lg)] border border-[#e2e8f0] bg-white p-4 shadow-[var(--shadow-surface)] sm:p-5"
-                >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <ShieldCheck className="h-4 w-4 shrink-0 text-[#065f46]" strokeWidth={1.5} aria-hidden="true" />
-                    <p className="text-xs font-medium text-[#065f46]">Verified SOP answer</p>
-                  </div>
-                  <div className="mt-3">
-                    <SafeMarkdown content={message.content} />
-                  </div>
-
-                  {message.sources.length > 0 && (
-                    <div className="mt-4 border-t border-[#e2e8f0] pt-3">
-                      <p className="text-xs font-medium text-[#475569]">Sources</p>
-                      <ul className="mt-2 flex flex-wrap gap-2">
-                        {message.sources.map((source) => {
-                          const pageLabel = formatPageLabel(source);
-                          const citationKey = `${message.id}:${source.chunkId}`;
-                          const isSelected = inspectedCitation?.key === citationKey;
-
-                          return (
-                            <li key={source.chunkId} className="max-w-full">
-                              {source.available && source.sourcePath ? (
-                                <button
-                                  type="button"
-                                  onClick={() => void inspectCitation(source, message.id)}
-                                  data-testid={`citation-button-${source.chunkId}`}
-                                  data-document-id={source.documentId}
-                                  aria-pressed={isSelected}
-                                  className={`cp-instant min-h-11 max-w-full cursor-pointer rounded-[var(--radius-md)] border px-3 py-2 text-left text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4ed8] ${
-                                    isSelected
-                                      ? "border-[#1d4ed8] bg-[#dbeafe] text-[#1e40af]"
-                                      : "border-[#bfdbfe] bg-[#eff6ff] text-[#1e40af] hover:bg-[#dbeafe]"
-                                  }`}
-                                >
-                                  <span className="flex items-center gap-1.5 font-semibold">
-                                    <FileText className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-                                    <span className="min-w-0 break-words">{source.sopTitle}</span>
-                                  </span>
-                                  <span className="tabular-nums mt-0.5 block break-words text-[#475569]">
-                                    {source.section}
-                                    {pageLabel ? ` · ${pageLabel}` : ""}
-                                  </span>
-                                </button>
-                              ) : (
-                                <div
-                                  data-source-unavailable="true"
-                                  data-document-id={source.documentId}
-                                  className="min-h-11 max-w-full rounded-[var(--radius-md)] border border-[#e2e8f0] bg-[#f8fafc] px-3 py-2 text-xs text-[#64748b]"
-                                >
-                                  <span className="block break-words font-medium text-[#475569]">
-                                    {source.sopTitle}
-                                  </span>
-                                  <span className="tabular-nums block break-words">
-                                    {source.section}
-                                    {pageLabel ? ` · ${pageLabel}` : ""} · Source unavailable
-                                  </span>
-                                </div>
-                              )}
-                              {isSelected && inspectedCitation && (
-                                <p
-                                  role={inspectedCitation.status === "error" ? "alert" : "status"}
-                                  data-source-status={
-                                    inspectedCitation.status === "ready" ? "opened" : inspectedCitation.status
-                                  }
-                                  className={`mt-1 text-xs ${
-                                    inspectedCitation.status === "error"
-                                      ? "text-[#991b1b]"
-                                      : "text-[#475569]"
-                                  }`}
-                                >
-                                  {inspectedCitation.statusText}
-                                </p>
-                              )}
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </div>
-                  )}
-                </article>
-              );
-            })}
-
-            {submitting && activeStage && (
-              <div
-                role="status"
-                aria-live="polite"
-                data-testid="chat-progress-panel"
-                data-chat-stage={activeStage}
-                className="max-w-[68ch] rounded-[var(--radius-lg)] border border-[#bfdbfe] bg-[#eff6ff] p-4 text-sm text-[#1e40af]"
-              >
-                <div className="flex items-center gap-2 font-medium">
-                  <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.5} aria-hidden="true" />
-                  <span>{chatStageLabels[activeStage]}</span>
-                </div>
-                <p className="mt-1 text-xs text-[#475569]">
-                  Final answers appear only after evidence and citation checks pass.
-                </p>
-              </div>
-            )}
-
-            {streamFailure && (
-              <div
-                role="alert"
-                data-testid="chat-error-panel"
-                data-outcome="failed"
-                data-error-code={streamFailure.errorCode}
-                className="max-w-[68ch] rounded-[var(--radius-lg)] border border-[#fecaca] bg-[#fef2f2] p-4 text-sm text-[#991b1b]"
-              >
-                <div className="flex items-start gap-2">
-                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-                  <p className="font-medium">{streamFailure.message}</p>
-                </div>
-                {streamFailure.question.trim().length > 0 && (
-                  <div className="mt-3">
-                    <button
-                      type="button"
-                      onClick={() => void submitQuestion(streamFailure.question)}
-                      className={buttonClass(
-                        "secondary",
-                        "default",
-                        "border-[#fecaca] text-[#991b1b] hover:border-[#fca5a5] hover:bg-[#fee2e2]",
-                      )}
-                    >
-                      Retry question
-                    </button>
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                    <span>{historyError}</span>
                   </div>
                 )}
-              </div>
-            )}
-          </section>
+
+                {loadingHistory && (
+                  <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.75} aria-hidden="true" />
+                    <span>Loading current session...</span>
+                  </p>
+                )}
+
+                {!loadingHistory && messages.length === 0 && !submitting && !streamFailure && (
+                  <div
+                    data-testid="chat-empty-state"
+                    className="space-y-2"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span aria-hidden="true" className="h-2 w-2 shrink-0 bg-vermilion" />
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                        AI SOP Assistant
+                      </span>
+                    </div>
+                    <div className="border border-hairline bg-card p-6">
+                      <h2 className="font-heading text-xl font-bold text-foreground">
+                        Ask about any <span className="italic text-vermilion">active SOP</span>
+                      </h2>
+                      <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                        Ask a procedural or specification question below. Answers are strictly grounded in manually verified active company SOPs and include clickable source citations.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {messages.map((message) => {
+                  if (message.role === "user") {
+                    return (
+                      <article
+                        key={message.id}
+                        data-message-role="user"
+                        className="flex justify-end"
+                      >
+                        <div className="max-w-[90%] bg-primary px-5 py-3.5 text-sm leading-relaxed text-primary-foreground sm:max-w-xl">
+                          <p className="whitespace-pre-wrap break-words">{message.content}</p>
+                        </div>
+                      </article>
+                    );
+                  }
+
+                  if (message.validationStatus === "NO_EVIDENCE") {
+                    return (
+                      <article
+                        key={message.id}
+                        data-message-role="assistant"
+                        data-outcome="no_evidence"
+                        className="space-y-2"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span aria-hidden="true" className="h-2 w-2 shrink-0 bg-vermilion" />
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                            AI SOP Assistant
+                          </span>
+                        </div>
+                        <div className="border border-hairline bg-card p-6">
+                          <p className="text-sm font-medium text-foreground">
+                            {chatNoEvidenceText}
+                          </p>
+                        </div>
+                      </article>
+                    );
+                  }
+
+                  return (
+                    <article
+                      key={message.id}
+                      data-message-role="assistant"
+                      data-outcome="completed"
+                      className="space-y-2"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span aria-hidden="true" className="h-2 w-2 shrink-0 bg-vermilion" />
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                          AI SOP Assistant
+                        </span>
+                      </div>
+                      <div className="space-y-5 border border-hairline bg-card p-5 sm:p-6">
+                        <SafeMarkdown content={message.content} />
+
+                        {message.sources.length > 0 && (
+                          <div className="border-t border-hairline pt-4">
+                            <p className="mb-3 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                              Sources
+                            </p>
+                            <ul className="flex flex-wrap gap-2">
+                              {message.sources.map((source) => {
+                                const pageLabel = formatPageLabel(source);
+                                const citationKey = `${message.id}:${source.chunkId}`;
+                                const isSelected = inspectedCitation?.key === citationKey;
+
+                                return (
+                                  <li key={source.chunkId} className="max-w-full">
+                                    {source.available && source.sourcePath ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => void inspectCitation(source, message.id)}
+                                        data-testid={`citation-button-${source.chunkId}`}
+                                        data-document-id={source.documentId}
+                                        aria-pressed={isSelected}
+                                        className={`cp-control inline-flex min-h-11 max-w-full cursor-pointer items-center gap-2.5 border px-3 py-2 text-left text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${
+                                          isSelected
+                                            ? "border-border bg-muted"
+                                            : "border-hairline bg-card hover:border-border hover:bg-muted"
+                                        }`}
+                                      >
+                                        <span className="shrink-0 bg-primary px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary-foreground">
+                                          SOP
+                                        </span>
+                                        <span className="min-w-0 break-words font-semibold text-foreground">
+                                          {source.sopTitle}
+                                          <span className="tabular-nums ml-1.5 font-normal text-muted-foreground">
+                                            §{source.section}
+                                            {pageLabel ? ` · ${pageLabel}` : ""}
+                                          </span>
+                                        </span>
+                                      </button>
+                                    ) : (
+                                      <div
+                                        data-source-unavailable="true"
+                                        data-document-id={source.documentId}
+                                        className="inline-flex min-h-11 max-w-full items-center gap-2.5 border border-hairline bg-muted px-3 py-2 text-xs text-muted-foreground"
+                                      >
+                                        <span className="shrink-0 bg-muted-foreground px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                                          N/A
+                                        </span>
+                                        <span className="min-w-0 break-words">
+                                          <strong className="font-semibold text-foreground">{source.sopTitle}</strong>{" "}
+                                          §{source.section}
+                                          {pageLabel ? ` · ${pageLabel}` : ""} · Source unavailable
+                                        </span>
+                                      </div>
+                                    )}
+                                    {isSelected && inspectedCitation && (
+                                      <p
+                                        role={inspectedCitation.status === "error" ? "alert" : "status"}
+                                        data-source-status={
+                                          inspectedCitation.status === "ready" ? "opened" : inspectedCitation.status
+                                        }
+                                        className={`mt-1 text-xs ${
+                                          inspectedCitation.status === "error"
+                                            ? "font-medium text-destructive"
+                                            : "text-muted-foreground"
+                                        }`}
+                                      >
+                                        {inspectedCitation.statusText}
+                                      </p>
+                                    )}
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+
+                {submitting && activeStage && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    data-testid="chat-progress-panel"
+                    data-chat-stage={activeStage}
+                    className="space-y-2"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span aria-hidden="true" className="h-2 w-2 shrink-0 bg-accent" />
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                        AI SOP Assistant
+                      </span>
+                    </div>
+                    <div className="border border-border bg-[#fef9e7] p-4 text-sm text-foreground">
+                      <div className="flex items-center gap-2 font-semibold">
+                        <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.75} aria-hidden="true" />
+                        <span>{chatStageLabels[activeStage]}</span>
+                      </div>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Final answers appear only after evidence and citation checks pass.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {streamFailure && (
+                  <div
+                    role="alert"
+                    data-testid="chat-error-panel"
+                    data-outcome="failed"
+                    data-error-code={streamFailure.errorCode}
+                    className="border border-[#fecaca] bg-[#fef2f2] p-4 text-sm text-[#991b1b]"
+                  >
+                    <div className="flex items-start gap-2">
+                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                      <p className="font-semibold">{streamFailure.message}</p>
+                    </div>
+                    {streamFailure.question.trim().length > 0 && (
+                      <div className="mt-3">
+                        <button
+                          type="button"
+                          onClick={() => void submitQuestion(streamFailure.question)}
+                          className={buttonClass(
+                            "secondary",
+                            "default",
+                            "border-[#fecaca] text-[#991b1b] hover:bg-[#fee2e2]",
+                          )}
+                        >
+                          Retry question
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </section>
+
+              {inspectedCitation && (
+                <aside
+                  aria-label="Citation inspector"
+                  data-testid="citation-inspector"
+                  className="cp-drawer w-full shrink-0 border border-border bg-card p-5 shadow-vermilion-sm xl:sticky xl:top-6 xl:w-76"
+                >
+                  <div className="flex items-start justify-between gap-2 border-b border-hairline pb-3">
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                        Citation source
+                      </p>
+                      <h2 className="mt-1 break-words font-heading text-base font-bold text-foreground">
+                        {inspectedCitation.source.sopTitle}
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label="Close citation inspector"
+                      onClick={() => setInspectedCitation(null)}
+                      className={buttonClass("ghost", "icon")}
+                    >
+                      <X className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  <dl className="mt-4 space-y-3 text-sm">
+                    <div>
+                      <dt className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                        Status
+                      </dt>
+                      <dd className="mt-1">
+                        <StatusBadge
+                          label={
+                            inspectedCitation.status === "ready"
+                              ? "ACTIVE"
+                              : inspectedCitation.status === "loading"
+                                ? "Checking"
+                                : "Unavailable"
+                          }
+                          tone={
+                            inspectedCitation.status === "ready"
+                              ? "active"
+                              : inspectedCitation.status === "loading"
+                                ? "processing"
+                                : "danger"
+                          }
+                        />
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                        Section
+                      </dt>
+                      <dd className="mt-0.5 break-words font-medium text-foreground">
+                        {inspectedCitation.source.section}
+                      </dd>
+                    </div>
+                    {inspectedPageLabel && (
+                      <div>
+                        <dt className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                          Location
+                        </dt>
+                        <dd className="tabular-nums mt-0.5 font-mono text-xs text-foreground">
+                          {inspectedPageLabel}
+                        </dd>
+                      </div>
+                    )}
+                    {inspectedCitation.fileName && (
+                      <div>
+                        <dt className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                          Original file
+                        </dt>
+                        <dd className="mt-0.5 break-all font-mono text-xs text-muted-foreground">
+                          {inspectedCitation.fileName}
+                        </dd>
+                      </div>
+                    )}
+                  </dl>
+
+                  <div className="mt-4 space-y-3 border-t border-hairline pt-4">
+                    {inspectedCitation.status === "loading" && (
+                      <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.75} aria-hidden="true" />
+                        <span>{inspectedCitation.statusText}</span>
+                      </p>
+                    )}
+                    {inspectedCitation.status === "error" && (
+                      <p role="alert" className="border border-[#fecaca] bg-[#fef2f2] p-3 text-xs text-[#991b1b]">
+                        {inspectedCitation.statusText}
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      disabled={inspectedCitation.status === "loading" || openingSource}
+                      onClick={() => void openInspectedSource()}
+                      className={buttonClass("primary", "default", "w-full")}
+                    >
+                      {openingSource ? (
+                        <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.75} aria-hidden="true" />
+                      ) : (
+                        <ExternalLink className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                      )}
+                      <span>Open source</span>
+                    </button>
+                  </div>
+                </aside>
+              )}
+            </div>
+          </div>
 
           <form
             onSubmit={(event) => {
               event.preventDefault();
               void submitQuestion(questionInput);
             }}
-            className="sticky bottom-16 z-10 mx-auto mt-6 w-full max-w-[68ch] border-t border-[#e2e8f0] bg-[#f8fafc]/95 pt-3 pb-2 backdrop-blur-sm lg:bottom-0 lg:pb-1"
+            className="shrink-0 border-t border-hairline bg-background px-4 py-4 sm:px-8"
           >
-            <label
-              htmlFor="chat-question-input"
-              className="block text-sm font-medium text-[#0f172a]"
-            >
-              Ask an SOP question
-            </label>
-            <div className="mt-2 flex flex-col gap-2 rounded-[var(--radius-lg)] border border-[#cbd5e1] bg-white p-2 shadow-[var(--shadow-surface)] focus-within:border-[#1d4ed8] sm:flex-row sm:items-end">
-              <textarea
-                id="chat-question-input"
-                name="question"
-                rows={2}
-                maxLength={2000}
-                value={questionInput}
-                onChange={(event) => setQuestionInput(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.shiftKey) {
-                    event.preventDefault();
-                    void submitQuestion(questionInput);
-                  }
-                }}
-                disabled={submitting || loadingHistory}
-                placeholder="Ask a question about an active SOP procedure or specification..."
-                className="cp-control min-h-11 w-full min-w-0 flex-1 resize-y rounded-[var(--radius-sm)] border-0 bg-transparent px-2.5 py-2 text-sm text-[#0f172a] placeholder:text-[#64748b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4ed8] disabled:cursor-not-allowed disabled:bg-[#f1f5f9]"
-              />
-              <button
-                type="submit"
-                disabled={submitting || loadingHistory || questionInput.trim().length === 0}
-                className={buttonClass("primary", "default", "shrink-0")}
-              >
-                {submitting ? (
-                  <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.5} aria-hidden="true" />
-                ) : (
-                  <SendHorizontal className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-                )}
-                <span>{submitting ? "Checking..." : "Send"}</span>
-              </button>
+            <div className="mx-auto w-full max-w-3xl space-y-2">
+              <label htmlFor="chat-question-input" className="sr-only">
+                Ask an SOP question
+              </label>
+              <div className="flex items-stretch border border-border bg-card">
+                <textarea
+                  id="chat-question-input"
+                  name="question"
+                  rows={1}
+                  maxLength={2000}
+                  value={questionInput}
+                  onChange={(event) => setQuestionInput(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.shiftKey) {
+                      event.preventDefault();
+                      void submitQuestion(questionInput);
+                    }
+                  }}
+                  disabled={submitting || loadingHistory}
+                  placeholder="Ask a question about an SOP..."
+                  className="cp-control min-h-12 w-full min-w-0 flex-1 resize-none border-0 bg-card px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground outline-none disabled:cursor-not-allowed disabled:bg-muted"
+                />
+                <button
+                  type="submit"
+                  disabled={submitting || loadingHistory || questionInput.trim().length === 0}
+                  className="cp-control inline-flex min-h-12 shrink-0 cursor-pointer items-center gap-1.5 border-l border-border bg-primary px-6 text-sm font-bold text-primary-foreground hover:bg-[#262626] disabled:cursor-not-allowed disabled:bg-[#e5e4df] disabled:text-muted-foreground"
+                >
+                  {submitting ? (
+                    <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.75} aria-hidden="true" />
+                  ) : (
+                    <>
+                      <span>Ask</span>
+                      <ChevronRight className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden="true" />
+                    </>
+                  )}
+                </button>
+              </div>
+              <p className="text-center text-[11px] text-muted-foreground">
+                Enter to send · Shift + Enter for a new line
+              </p>
             </div>
-            <p className="mt-1.5 hidden text-xs text-[#64748b] sm:block">
-              Press Enter to send · Shift+Enter for a new line
-            </p>
           </form>
         </div>
-
-        {inspectedCitation && (
-          <aside
-            aria-label="Citation inspector"
-            data-testid="citation-inspector"
-            className="cp-drawer w-full shrink-0 rounded-[var(--radius-lg)] border border-[#e2e8f0] bg-white p-4 shadow-[var(--shadow-elevated)] xl:sticky xl:top-6 xl:w-80"
-          >
-            <div className="flex items-start justify-between gap-2 border-b border-[#e2e8f0] pb-3">
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-[#475569]">Citation source</p>
-                <h2 className="mt-0.5 break-words text-base font-semibold text-[#0f172a]">
-                  {inspectedCitation.source.sopTitle}
-                </h2>
-              </div>
-              <button
-                type="button"
-                aria-label="Close citation inspector"
-                onClick={() => setInspectedCitation(null)}
-                className={buttonClass("ghost", "icon")}
-              >
-                <X className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-              </button>
-            </div>
-
-            <dl className="mt-4 space-y-3 text-sm">
-              <div>
-                <dt className="text-xs text-[#64748b]">Status</dt>
-                <dd className="mt-1">
-                  <StatusBadge
-                    label={
-                      inspectedCitation.status === "ready"
-                        ? "ACTIVE"
-                        : inspectedCitation.status === "loading"
-                          ? "Checking"
-                          : "Unavailable"
-                    }
-                    tone={
-                      inspectedCitation.status === "ready"
-                        ? "active"
-                        : inspectedCitation.status === "loading"
-                          ? "processing"
-                          : "danger"
-                    }
-                  />
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-[#64748b]">Section</dt>
-                <dd className="mt-0.5 break-words font-medium text-[#0f172a]">
-                  {inspectedCitation.source.section}
-                </dd>
-              </div>
-              {inspectedPageLabel && (
-                <div>
-                  <dt className="text-xs text-[#64748b]">Location</dt>
-                  <dd className="tabular-nums mt-0.5 font-mono text-xs text-[#0f172a]">
-                    {inspectedPageLabel}
-                  </dd>
-                </div>
-              )}
-              {inspectedCitation.fileName && (
-                <div>
-                  <dt className="text-xs text-[#64748b]">Original file</dt>
-                  <dd className="mt-0.5 break-all font-mono text-xs text-[#475569]">
-                    {inspectedCitation.fileName}
-                  </dd>
-                </div>
-              )}
-            </dl>
-
-            <div className="mt-4 space-y-3 border-t border-[#e2e8f0] pt-4">
-              {inspectedCitation.status === "loading" && (
-                <p role="status" className="flex items-center gap-2 text-xs text-[#475569]">
-                  <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.5} aria-hidden="true" />
-                  <span>{inspectedCitation.statusText}</span>
-                </p>
-              )}
-              {inspectedCitation.status === "error" && (
-                <p role="alert" className="rounded-[var(--radius-md)] border border-[#fecaca] bg-[#fef2f2] p-3 text-xs text-[#991b1b]">
-                  {inspectedCitation.statusText}
-                </p>
-              )}
-              <button
-                type="button"
-                disabled={inspectedCitation.status === "loading" || openingSource}
-                onClick={() => void openInspectedSource()}
-                className={buttonClass("primary", "default", "w-full")}
-              >
-                {openingSource ? (
-                  <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.5} aria-hidden="true" />
-                ) : (
-                  <ExternalLink className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-                )}
-                <span>Open source</span>
-              </button>
-            </div>
-          </aside>
-        )}
       </div>
     </AppShell>
   );

@@ -13,7 +13,7 @@ export function workflowProbeEnabled(env: Environment = process.env) {
 export function workflowDispatchUrl(env: Environment = process.env) {
   const url = new URL(env.WORKFLOW_DISPATCH_URL ?? "");
   if (url.username || url.password || url.search || url.hash ||
-      !["http:", "https:"].includes(url.protocol) || url.pathname !== "/webhook/sop-s03-probe-v1") {
+      !["http:", "https:"].includes(url.protocol) || url.pathname !== "/webhook/probe-health") {
     throw new Error("Invalid workflow dispatch configuration.");
   }
   return url.toString();
@@ -25,10 +25,10 @@ export function ingestionDispatchEnabled(env: Environment = process.env) {
 
 export function ingestionDispatchUrl(env: Environment = process.env) {
   const raw = env.INGESTION_DISPATCH_URL ??
-    (env.WORKFLOW_DISPATCH_URL ? new URL("/webhook/sop-s05-ingestion-v1", env.WORKFLOW_DISPATCH_URL).toString() : "");
+    (env.WORKFLOW_DISPATCH_URL ? new URL("/webhook/document-ingestion", env.WORKFLOW_DISPATCH_URL).toString() : "");
   const url = new URL(raw);
   if (url.username || url.password || url.search || url.hash ||
-      !["http:", "https:"].includes(url.protocol) || url.pathname !== "/webhook/sop-s05-ingestion-v1") {
+      !["http:", "https:"].includes(url.protocol) || url.pathname !== "/webhook/document-ingestion") {
     throw new Error("Invalid ingestion dispatch configuration.");
   }
   return url.toString();
@@ -41,13 +41,13 @@ export function chatDispatchEnabled(env: Environment = process.env) {
 export function chatDispatchUrl(env: Environment = process.env) {
   const raw = env.CHAT_DISPATCH_URL ??
     (env.INGESTION_DISPATCH_URL
-      ? new URL("/webhook/sop-s11-chat-v1", env.INGESTION_DISPATCH_URL).toString()
+      ? new URL("/webhook/chat-orchestration", env.INGESTION_DISPATCH_URL).toString()
       : env.WORKFLOW_DISPATCH_URL
-        ? new URL("/webhook/sop-s11-chat-v1", env.WORKFLOW_DISPATCH_URL).toString()
+        ? new URL("/webhook/chat-orchestration", env.WORKFLOW_DISPATCH_URL).toString()
         : "");
   const url = new URL(raw);
   if (url.username || url.password || url.search || url.hash ||
-      !["http:", "https:"].includes(url.protocol) || url.pathname !== "/webhook/sop-s11-chat-v1") {
+      !["http:", "https:"].includes(url.protocol) || url.pathname !== "/webhook/chat-orchestration") {
     throw new Error("Invalid chat dispatch configuration.");
   }
   return url.toString();

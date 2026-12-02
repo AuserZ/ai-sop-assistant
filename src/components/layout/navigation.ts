@@ -1,6 +1,6 @@
-export type PrimaryMenuKey = "chat" | "documents" | "users";
+export type PrimaryMenuKey = "chat" | "documents" | "drafting" | "users";
 export type NavigationRole = "ADMIN" | "STAFF";
-export type NavigationIconName = "message-square" | "file-text" | "users";
+export type NavigationIconName = "message-square" | "file-text" | "pencil" | "users";
 
 export type NavigationItem = {
   readonly key: PrimaryMenuKey;
@@ -18,9 +18,16 @@ const chatItem: NavigationItem = {
 
 const documentsItem: NavigationItem = {
   key: "documents",
-  label: "List Document SOP",
+  label: "SOP Documents",
   href: "/documents",
   iconName: "file-text",
+};
+
+const draftingItem: NavigationItem = {
+  key: "drafting",
+  label: "SOP Drafting",
+  href: "/drafting",
+  iconName: "pencil",
 };
 
 const usersItem: NavigationItem = {
@@ -30,8 +37,9 @@ const usersItem: NavigationItem = {
   iconName: "users",
 };
 
+// Staff strictly sees Chat and SOP Documents — never SOP Drafting or User Management.
 const staffNavigation: readonly NavigationItem[] = [chatItem, documentsItem];
-const adminNavigation: readonly NavigationItem[] = [chatItem, documentsItem, usersItem];
+const adminNavigation: readonly NavigationItem[] = [chatItem, documentsItem, draftingItem, usersItem];
 
 export function getNavigationItems(role: NavigationRole): readonly NavigationItem[] {
   return role === "ADMIN" ? adminNavigation : staffNavigation;
@@ -44,6 +52,9 @@ export function resolveActiveMenu(pathname: string): PrimaryMenuKey | null {
   }
   if (normalized === "/documents" || normalized.startsWith("/documents/")) {
     return "documents";
+  }
+  if (normalized === "/drafting" || normalized.startsWith("/drafting/")) {
+    return "drafting";
   }
   if (normalized === "/users" || normalized.startsWith("/users/")) {
     return "users";

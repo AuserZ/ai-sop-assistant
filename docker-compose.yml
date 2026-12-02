@@ -126,11 +126,11 @@ services:
       WORKFLOW_DISPATCH_ENABLED: "1"
       SOP_WORKFLOW_PROBE_ENABLED: "1"
       WORKFLOW_PROBE_CALLBACK_DELAY_MS: ${WORKFLOW_PROBE_CALLBACK_DELAY_MS:-0}
-      WORKFLOW_DISPATCH_URL: http://n8n-main:5678/webhook/sop-s03-probe-v1
+      WORKFLOW_DISPATCH_URL: http://n8n-main:5678/webhook/probe-health
       INGESTION_DISPATCH_ENABLED: "1"
-      INGESTION_DISPATCH_URL: http://n8n-main:5678/webhook/sop-s05-ingestion-v1
+      INGESTION_DISPATCH_URL: http://n8n-main:5678/webhook/document-ingestion
       CHAT_DISPATCH_ENABLED: "1"
-      CHAT_DISPATCH_URL: http://n8n-main:5678/webhook/sop-s11-chat-v1
+      CHAT_DISPATCH_URL: http://n8n-main:5678/webhook/chat-orchestration
       PADDLEOCR_URL: http://paddleocr:8091
       CONVERSION_URL: http://convert-worker:8092
       OPENAI_EMBEDDING_MODEL: text-embedding-3-small

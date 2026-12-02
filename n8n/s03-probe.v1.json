@@ -14,7 +14,7 @@
       ],
       "parameters": {
         "httpMethod": "POST",
-        "path": "sop-s03-probe-v1",
+        "path": "probe-health",
         "authentication": "jwtAuth",
         "responseMode": "onReceived",
         "options": {}
@@ -26,7 +26,7 @@
         }
       },
       "onError": "stopWorkflow",
-      "webhookId": "sop-s03-probe-v1"
+      "webhookId": "probe-health"
     },
     {
       "id": "gate",
@@ -48,7 +48,7 @@
           "conditions": [
             {
               "id": "valid",
-              "leftValue": "={{ (() => { const p=$json.jwtPayload; const b=$json.body; const now=Math.floor(Date.now()/1000); const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i; return p && typeof p==='object' && !Array.isArray(p) && b && typeof b==='object' && !Array.isArray(b) && Object.keys(b).length===0 && Object.keys($json.query||{}).length===0 && JSON.stringify(Object.keys(p).sort())===JSON.stringify([\"v\",\"workflow\",\"purpose\",\"iss\",\"aud\",\"method\",\"path\",\"jobId\",\"attemptId\",\"attemptNumber\",\"dispatchNonce\",\"scenario\",\"jti\",\"iat\",\"nbf\",\"exp\"].sort()) && p.v===1 && p.workflow==='s03-probe-v1' && p.purpose==='dispatch' && p.iss==='sop-app' && p.aud==='sop-n8n' && p.method==='POST' && p.path==='/webhook/sop-s03-probe-v1' && uuid.test(p.jobId) && uuid.test(p.attemptId) && uuid.test(p.dispatchNonce) && p.jti===p.dispatchNonce && Number.isInteger(p.attemptNumber) && p.attemptNumber>=1 && p.attemptNumber<=3 && ['success','validation_failure'].includes(p.scenario) && [p.iat,p.nbf,p.exp].every(Number.isInteger) && p.iat<=now+3 && p.iat>=now-60 && p.nbf<=p.iat && p.nbf<=now+3 && p.exp>now-3 && p.exp>p.iat && p.exp-p.iat<=60; })() }}",
+              "leftValue": "={{ (() => { const p=$json.jwtPayload; const b=$json.body; const now=Math.floor(Date.now()/1000); const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i; return p && typeof p==='object' && !Array.isArray(p) && b && typeof b==='object' && !Array.isArray(b) && Object.keys(b).length===0 && Object.keys($json.query||{}).length===0 && JSON.stringify(Object.keys(p).sort())===JSON.stringify([\"v\",\"workflow\",\"purpose\",\"iss\",\"aud\",\"method\",\"path\",\"jobId\",\"attemptId\",\"attemptNumber\",\"dispatchNonce\",\"scenario\",\"jti\",\"iat\",\"nbf\",\"exp\"].sort()) && p.v===1 && p.workflow==='probe-health' && p.purpose==='dispatch' && p.iss==='sop-app' && p.aud==='sop-n8n' && p.method==='POST' && p.path==='/webhook/probe-health' && uuid.test(p.jobId) && uuid.test(p.attemptId) && uuid.test(p.dispatchNonce) && p.jti===p.dispatchNonce && Number.isInteger(p.attemptNumber) && p.attemptNumber>=1 && p.attemptNumber<=3 && ['success','validation_failure'].includes(p.scenario) && [p.iat,p.nbf,p.exp].every(Number.isInteger) && p.iat<=now+3 && p.iat>=now-60 && p.nbf<=p.iat && p.nbf<=now+3 && p.exp>now-3 && p.exp>p.iat && p.exp-p.iat<=60; })() }}",
               "rightValue": true,
               "operator": {
                 "type": "boolean",
@@ -90,7 +90,7 @@
       "parameters": {
         "mode": "raw",
         "includeOtherFields": false,
-        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'s03-probe-v1',jobId:p.jobId,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':1',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'claim',method:'POST',path:'/api/internal/jobs/'+p.jobId+'/claim',executionId:String($execution.id),step:1,outcome:'pass'}; })()) }}",
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'probe-health',jobId:p.jobId,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':1',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'claim',method:'POST',path:'/api/internal/jobs/'+p.jobId+'/claim',executionId:String($execution.id),step:1,outcome:'pass'}; })()) }}",
         "options": {}
       },
       "onError": "stopWorkflow"
@@ -174,7 +174,7 @@
       "parameters": {
         "mode": "raw",
         "includeOtherFields": false,
-        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'s03-probe-v1',jobId:p.jobId,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':2',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'callback',method:'POST',path:'/api/internal/jobs/'+p.jobId+'/callback',executionId:String($execution.id),step:2,outcome:'pass'}; })()) }}",
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'probe-health',jobId:p.jobId,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':2',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'callback',method:'POST',path:'/api/internal/jobs/'+p.jobId+'/callback',executionId:String($execution.id),step:2,outcome:'pass'}; })()) }}",
         "options": {}
       },
       "onError": "stopWorkflow"
@@ -258,7 +258,7 @@
       "parameters": {
         "mode": "raw",
         "includeOtherFields": false,
-        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'s03-probe-v1',jobId:p.jobId,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':3',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'callback',method:'POST',path:'/api/internal/jobs/'+p.jobId+'/callback',executionId:String($execution.id),step:3,outcome:p.scenario==='validation_failure'?'fail':'pass'}; })()) }}",
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'probe-health',jobId:p.jobId,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':3',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'callback',method:'POST',path:'/api/internal/jobs/'+p.jobId+'/callback',executionId:String($execution.id),step:3,outcome:p.scenario==='validation_failure'?'fail':'pass'}; })()) }}",
         "options": {}
       },
       "onError": "stopWorkflow"
@@ -377,7 +377,7 @@
       "parameters": {
         "mode": "raw",
         "includeOtherFields": false,
-        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'s03-probe-v1',jobId:p.jobId,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':4',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'callback',method:'POST',path:'/api/internal/jobs/'+p.jobId+'/callback',executionId:String($execution.id),step:4,outcome:'pass'}; })()) }}",
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'probe-health',jobId:p.jobId,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':4',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'callback',method:'POST',path:'/api/internal/jobs/'+p.jobId+'/callback',executionId:String($execution.id),step:4,outcome:'pass'}; })()) }}",
         "options": {}
       },
       "onError": "stopWorkflow"
@@ -461,7 +461,7 @@
       "parameters": {
         "mode": "raw",
         "includeOtherFields": false,
-        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'s03-probe-v1',jobId:p.jobId,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':5',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'callback',method:'POST',path:'/api/internal/jobs/'+p.jobId+'/callback',executionId:String($execution.id),step:5,outcome:'pass'}; })()) }}",
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'probe-health',jobId:p.jobId,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':5',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'callback',method:'POST',path:'/api/internal/jobs/'+p.jobId+'/callback',executionId:String($execution.id),step:5,outcome:'pass'}; })()) }}",
         "options": {}
       },
       "onError": "stopWorkflow"
