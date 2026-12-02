@@ -21,15 +21,16 @@ import {
 const emojiPattern = /\p{Extended_Pictographic}/u;
 
 describe("Editorial responsive navigation RBAC & UI primitives (C1/D1/D5/U1/U4, ADR 20)", () => {
-  it("shows Chat, SOP Documents, SOP Drafting, and User Management for ADMIN and strictly hides SOP Drafting and User Management from STAFF", () => {
+  it("hides SOP Drafting, shows Chat Log for ADMIN only, and strictly hides Admin menus from STAFF", () => {
     const adminItems = getNavigationItems("ADMIN");
     expect(adminItems).toHaveLength(4);
     expect(adminItems.map((item) => ({ key: item.key, label: item.label, href: item.href }))).toEqual([
       { key: "chat", label: "Chat", href: "/chat" },
       { key: "documents", label: "SOP Documents", href: "/documents" },
-      { key: "drafting", label: "SOP Drafting", href: "/drafting" },
       { key: "users", label: "User Management", href: "/users" },
+      { key: "chat-log", label: "Chat Log", href: "/chat-log" },
     ]);
+    expect(adminItems.some((item) => item.href === "/drafting" || item.key === "drafting")).toBe(false);
 
     const staffItems = getNavigationItems("STAFF");
     expect(staffItems).toHaveLength(2);
@@ -39,6 +40,7 @@ describe("Editorial responsive navigation RBAC & UI primitives (C1/D1/D5/U1/U4, 
     ]);
     expect(staffItems.some((item) => item.href === "/drafting" || item.key === "drafting")).toBe(false);
     expect(staffItems.some((item) => item.href === "/users" || item.key === "users")).toBe(false);
+    expect(staffItems.some((item) => item.href === "/chat-log" || item.key === "chat-log")).toBe(false);
   });
 
   it("contains zero raw emojis in navigation definitions", () => {
@@ -51,7 +53,7 @@ describe("Editorial responsive navigation RBAC & UI primitives (C1/D1/D5/U1/U4, 
     }
   });
 
-  it("maps nested verification and drafting routes accurately", () => {
+  it("maps nested verification, drafting, and chat-log routes accurately", () => {
     expect(resolveActiveMenu("/documents/abc/verify")).toBe("documents");
     expect(resolveActiveMenu("/documents/550e8400-e29b-41d4-a716-446655440000/verify")).toBe("documents");
     expect(resolveActiveMenu("/documents")).toBe("documents");
@@ -60,6 +62,8 @@ describe("Editorial responsive navigation RBAC & UI primitives (C1/D1/D5/U1/U4, 
     expect(resolveActiveMenu("/drafting/")).toBe("drafting");
     expect(resolveActiveMenu("/chat")).toBe("chat");
     expect(resolveActiveMenu("/chat/")).toBe("chat");
+    expect(resolveActiveMenu("/chat-log")).toBe("chat-log");
+    expect(resolveActiveMenu("/chat-log/")).toBe("chat-log");
     expect(resolveActiveMenu("/users")).toBe("users");
     expect(resolveActiveMenu("/users/")).toBe("users");
     expect(resolveActiveMenu("/")).toBeNull();

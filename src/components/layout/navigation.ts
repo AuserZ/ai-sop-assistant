@@ -1,6 +1,6 @@
-export type PrimaryMenuKey = "chat" | "documents" | "drafting" | "users";
+export type PrimaryMenuKey = "chat" | "documents" | "drafting" | "users" | "chat-log";
 export type NavigationRole = "ADMIN" | "STAFF";
-export type NavigationIconName = "message-square" | "file-text" | "pencil" | "users";
+export type NavigationIconName = "message-square" | "file-text" | "pencil" | "users" | "clipboard-list";
 
 export type NavigationItem = {
   readonly key: PrimaryMenuKey;
@@ -23,13 +23,6 @@ const documentsItem: NavigationItem = {
   iconName: "file-text",
 };
 
-const draftingItem: NavigationItem = {
-  key: "drafting",
-  label: "SOP Drafting",
-  href: "/drafting",
-  iconName: "pencil",
-};
-
 const usersItem: NavigationItem = {
   key: "users",
   label: "User Management",
@@ -37,9 +30,17 @@ const usersItem: NavigationItem = {
   iconName: "users",
 };
 
-// Staff strictly sees Chat and SOP Documents — never SOP Drafting or User Management.
+const chatLogItem: NavigationItem = {
+  key: "chat-log",
+  label: "Chat Log",
+  href: "/chat-log",
+  iconName: "clipboard-list",
+};
+
+// Staff strictly sees Chat and SOP Documents — never User Management or Chat Log.
+// SOP Drafting is intentionally hidden from primary navigation.
 const staffNavigation: readonly NavigationItem[] = [chatItem, documentsItem];
-const adminNavigation: readonly NavigationItem[] = [chatItem, documentsItem, draftingItem, usersItem];
+const adminNavigation: readonly NavigationItem[] = [chatItem, documentsItem, usersItem, chatLogItem];
 
 export function getNavigationItems(role: NavigationRole): readonly NavigationItem[] {
   return role === "ADMIN" ? adminNavigation : staffNavigation;
@@ -47,6 +48,9 @@ export function getNavigationItems(role: NavigationRole): readonly NavigationIte
 
 export function resolveActiveMenu(pathname: string): PrimaryMenuKey | null {
   const normalized = pathname.trim().replace(/\/+$/, "") || "/";
+  if (normalized === "/chat-log" || normalized.startsWith("/chat-log/")) {
+    return "chat-log";
+  }
   if (normalized === "/chat" || normalized.startsWith("/chat/")) {
     return "chat";
   }

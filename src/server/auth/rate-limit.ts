@@ -18,6 +18,8 @@ export const authLimits = {
   documentContent: { maximum: 60, windowSeconds: 60 },
   documentPreview: { maximum: 60, windowSeconds: 60 },
   opsHealth: { maximum: 60, windowSeconds: 60 },
+  chatLogRead: { maximum: 120, windowSeconds: 60 },
+  chatLogExport: { maximum: 20, windowSeconds: 60 },
   global: { maximum: 120, windowSeconds: 60 },
 } as const;
 

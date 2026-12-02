@@ -99,6 +99,26 @@ export function PixelUsersIcon({ className = "h-5 w-5" }: { className?: string }
   );
 }
 
+export function PixelChatLogIcon({ className = "h-5 w-5" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      className={className}
+      shapeRendering="crispEdges"
+      aria-hidden="true"
+    >
+      <rect x="2" y="2" width="16" height="16" fill="#111111" />
+      <rect x="3" y="3" width="14" height="14" fill="#FFFFFF" />
+      <rect x="5" y="5" width="2" height="2" fill="#E0533C" />
+      <rect x="8" y="5" width="7" height="2" fill="#111111" />
+      <rect x="5" y="9" width="2" height="2" fill="#F5B82E" />
+      <rect x="8" y="9" width="7" height="2" fill="#111111" />
+      <rect x="5" y="13" width="2" height="2" fill="#8B5CF6" />
+      <rect x="8" y="13" width="5" height="2" fill="#111111" />
+    </svg>
+  );
+}
+
 export function PixelShieldCheckIcon({ className = "h-8 w-8" }: { className?: string }) {
   return (
     <svg

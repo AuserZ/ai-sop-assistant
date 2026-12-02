@@ -39,6 +39,7 @@ Default execution order is S01–S16. Each sprint depends on the VERIFIED predec
 | S15 | Encrypted backups and verified disaster recovery | 4 | ADR 16; PRD section 13 | IMPLEMENTED (offsite/policy gates) | [S15.md](docs/verification/S15.md) |
 | S16 | Approval-gated deployment and rollback capability | 4 | ADR 09/14; PRD sections 14/16 | IMPLEMENTED (rehearsal/owners) | [S16.md](docs/verification/S16.md) |
 | S17 | Multi-conversation history (list, reopen, search, rename, soft-archive) | 5 (P1, user-authorized 28 Nov 2026) | C7; ADR 18/20 | IMPLEMENTED (CI/DB/E2E pending) | [S17.md](docs/verification/S17.md) |
+| S18 | Hide SOP Drafting menu and add Admin-only Chat Log (`/chat-log`, search, filter, expand, CSV export) | 5 (Enhancement, user-authorized 2 Dec 2026) | ENH-NAV-1/2, ENH-CL-1–8; U4, ADR 18/20 | IMPLEMENTED (CI/Security pending) | [S18.md](docs/verification/S18.md) |
 
 ## Definition of done — applies to every sprint
 
@@ -263,6 +264,22 @@ Verify after development:
 - [ ] Cross-user list/detail/rename/archive attempts return `404`; deactivated accounts return `401`; CSRF/rate-limit/invalid-input checks fail safely.
 - [ ] Switching conversations mid-stream aborts cleanly without cross-conversation message bleed; reopened follow-ups still use fresh `ACTIVE`-only retrieval and mark deleted SOP citations `Source unavailable`.
 - [ ] Desktop & `320px` mobile layouts keep zero horizontal overflow, `>= 44px` interactive targets, keyboard accessibility, XSS-safe titles, and strictly `<= 3` primary nav menus.
+
+### S18 — hide SOP Drafting menu and add Admin-only Chat Log
+**Status:** `IMPLEMENTED` (explicitly requested by user on 2 December 2026; local `check:prd`, `lint`, `typecheck`, `npm test` 31/31 files / 208/208 tests, `next build --webpack`, Pass 1 Independent QA **PASS** 6/6 closed, live PG18 `tests/integration/chat-log.test.ts` 3/3 **PASS**, and live Playwright `tests/e2e/chat-log.spec.ts` 1/1 **PASS** in [S18.md](docs/verification/S18.md); hosted CI, Security review, and Pass 2 QA pending before `VERIFIED`). **Depends on:** `S11`, `S12`, `S13`. **Spec:** [chat-log-enhancement-prd.md](docs/chat-log-enhancement-prd.md). **Mapping:** `ENH-NAV-1/2`, `ENH-CL-1`–`ENH-CL-8`, preserving `U4`, `C1`–`C5`, `ADR 18/20`.
+
+Development scope:
+- **Navigation (`ENH-NAV-1/2`):** Hide `SOP Drafting` from primary desktop/mobile navigation and remove sidebar draft-count subscription in `AppShell`; add Admin-only `Chat Log` (`/chat-log`) with `PixelChatLogIcon` after `User Management`. Staff strictly sees `Chat` and `SOP Documents`.
+- **Backend APIs (`ENH-CL-1`–`ENH-CL-7`, zero migration):** Add `src/server/chat/log-contracts.ts`, `log-service.ts`, `log-http.ts`, and `GET /api/chat-log` + `GET /api/chat-log/export` backed by existing `app.chat_messages`, `app.chat_message_sources`, `app.auth_users`, `app.workflow_jobs`, and `app.audit_events`. Enforce `requireCurrentAccount`, `requireRole(actor, "ADMIN")`, transactional `lockCurrentAdmin`, durable rate limits (`chatLogRead` 120/60s, `chatLogExport` 20/60s), strict query/cursor validation, escaped `ILIKE` search, formula-injection-safe RFC 4180 CSV export, `Cache-Control: private, no-store`, and redacted logging/auditing (zero prompts/answers/search queries logged).
+- **Frontend UI (`ENH-CL-1`–`ENH-CL-8`):** Build `/chat-log` (`ChatLogPanel` + typed Zod client) with live summary subtitle (`N questions · X answered · Y without an SOP`), `Search questions or people`, `Export CSV >`, segmented filter tabs (`All`, `Answered`, `No SOP found` with count badges), expandable rows (`TIME`, `ASKED BY`, `QUESTION`, `RESULT`, `SOURCE`) with the `ANSWER GIVEN` drawer, keyset `Load more` pagination, and explicit `Admin access required.` guard for Staff.
+- **Tests:** Update `tests/unit/shell.test.ts` and add `tests/unit/chat-log.test.ts` (RBAC 401/403, strict query/cursor validation, CSV formula neutralization, timestamp formatting); add live DB integration (`tests/integration/chat-log.test.ts`) and browser E2E checks before closing `S18`.
+
+Verify after development:
+- [ ] `SOP Drafting` does not appear in desktop or mobile primary navigation for Admin or Staff; `Chat Log` appears exclusively for Admin.
+- [ ] Anonymous requests to `/api/chat-log` and `/api/chat-log/export` return `401`; Staff requests return `403`; deactivated/demoted Admin sessions fail immediately via `lockCurrentAdmin`; Staff visiting `/chat-log` sees `Admin access required.`.
+- [ ] Admin sees prompts from all users (newest-first) with accurate summary counts, working search (`question`/`name`/`email`), result tabs (`All`/`Answered`/`No SOP found`), expandable `ANSWER GIVEN` + citation provenance, and keyset `Load more` pagination.
+- [ ] `Export CSV` downloads a formula-injection-neutralized RFC 4180 CSV (`X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`) and writes a redacted `chat_log.exported` audit event without prompt/answer/query content.
+- [ ] Pass 1 QA, PostgreSQL integration (`test:db`), Playwright E2E (`test:browser`), independent Security review, and hosted CI pass; PRD Section 16 chat privacy/retention approval remains tracked before production real-data rollout.
 
 ## Requirement map
 

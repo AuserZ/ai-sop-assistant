@@ -9,9 +9,9 @@ import { z } from "zod";
 import { postAuth, type Account } from "@/components/auth/client";
 import { fetchConversations, type ConversationSummary } from "@/components/chat/client";
 import { listLibraryDocuments } from "@/components/documents/client";
-import { listSopDrafts, sopDraftsChangedEvent } from "@/components/drafting/store";
 import {
   PixelChatIcon,
+  PixelChatLogIcon,
   PixelDocumentsIcon,
   PixelDraftingIcon,
   PixelUsersIcon,
@@ -30,6 +30,7 @@ function NavigationIcon({ name }: { name: NavigationIconName }) {
   if (name === "message-square") return <PixelChatIcon className="h-5 w-5 shrink-0" />;
   if (name === "file-text") return <PixelDocumentsIcon className="h-5 w-5 shrink-0" />;
   if (name === "pencil") return <PixelDraftingIcon className="h-5 w-5 shrink-0" />;
+  if (name === "clipboard-list") return <PixelChatLogIcon className="h-5 w-5 shrink-0" />;
   return <PixelUsersIcon className="h-5 w-5 shrink-0" />;
 }
 
@@ -139,15 +140,6 @@ export function AppShell({
   useEffect(() => {
     const controller = new AbortController();
 
-    const refreshDraftCount = () => {
-      if (user.role !== "ADMIN") return;
-      const drafts = listSopDrafts(user.id);
-      setAutoCounts((prev) => ({ ...prev, drafting: drafts.length }));
-    };
-
-    refreshDraftCount();
-    window.addEventListener(sopDraftsChangedEvent, refreshDraftCount);
-
     void listLibraryDocuments({}, controller.signal)
       .then((result) => {
         if (!controller.signal.aborted) {
@@ -168,7 +160,6 @@ export function AppShell({
 
     return () => {
       controller.abort();
-      window.removeEventListener(sopDraftsChangedEvent, refreshDraftCount);
     };
   }, [user.id, user.role]);
 
@@ -277,7 +268,10 @@ export function AppShell({
                   <NavigationIcon name={item.iconName} />
                   {!collapsed && <span className="truncate">{item.label}</span>}
                 </span>
-                {!collapsed && item.key !== "chat" && typeof resolvedCount === "number" && (
+                {!collapsed &&
+                  item.key !== "chat" &&
+                  item.key !== "chat-log" &&
+                  typeof resolvedCount === "number" && (
                   <span
                     className={`tabular-nums shrink-0 px-2 py-0.5 font-mono text-xs font-bold ${
                       isActive

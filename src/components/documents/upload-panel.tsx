@@ -7,7 +7,6 @@ import {
   AlertCircle,
   CheckCircle2,
   FileCheck2,
-  FileText,
   Loader2,
   RefreshCw,
   UploadCloud,
@@ -20,13 +19,6 @@ import type {
   UploadInput,
 } from "@/server/documents/contracts";
 import { accountSchema, buttonClassName, inputClassName, type Account } from "@/components/auth/client";
-import { buildDraftDocxFile } from "@/components/drafting/docx-builder";
-import {
-  listSopDrafts,
-  markSopDraftPublished,
-  sopDraftsChangedEvent,
-  type SopDraft,
-} from "@/components/drafting/store";
 import { AppShell } from "@/components/layout/app-shell";
 import { BrandMark, buttonClass, StatusBadge } from "@/components/ui/primitives";
 import {
@@ -46,8 +38,7 @@ type AccessState =
   | { kind: "anonymous" }
   | { kind: "error" }
   | { kind: "signed-in"; user: Account };
-type UploadAttempt = { file: File; input: UploadInput; sourceDraftId?: string };
-type UploadModalTab = "file" | "draft";
+type UploadAttempt = { file: File; input: UploadInput };
 
 const uploadTimeoutMilliseconds = 120_000;
 
@@ -67,9 +58,6 @@ export function UploadPanel() {
   const [initialLibraryError, setInitialLibraryError] = useState<string | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
-  const [modalTab, setModalTab] = useState<UploadModalTab>("file");
-  const [readyDrafts, setReadyDrafts] = useState<SopDraft[]>([]);
-  const [selectedDraftId, setSelectedDraftId] = useState<string | null>(null);
 
   const [file, setFile] = useState<File | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -91,12 +79,9 @@ export function UploadPanel() {
   } = useForm<{ title: string }>({ defaultValues: { title: "" } });
   const busy = phase !== null;
 
-  function applySavedDocument(nextDocument: DocumentUploadDto, sourceDraftId?: string) {
+  function applySavedDocument(nextDocument: DocumentUploadDto) {
     setDocument(nextDocument);
     setLibraryRefresh((value) => value + 1);
-    if (sourceDraftId && access.kind === "signed-in") {
-      markSopDraftPublished(access.user.id, sourceDraftId, nextDocument.id);
-    }
   }
 
   useEffect(() => {
@@ -157,21 +142,6 @@ export function UploadPanel() {
   }, [refresh]);
 
   useEffect(() => {
-    if (access.kind !== "signed-in" || access.user.role !== "ADMIN") return;
-    const userId = access.user.id;
-    const syncDrafts = () => {
-      const drafts = listSopDrafts(userId).filter((entry) => entry.status === "DRAFT");
-      setReadyDrafts(drafts);
-      setSelectedDraftId((current) =>
-        current && drafts.some((entry) => entry.id === current) ? current : (drafts[0]?.id ?? null),
-      );
-    };
-    syncDrafts();
-    window.addEventListener(sopDraftsChangedEvent, syncDrafts);
-    return () => window.removeEventListener(sopDraftsChangedEvent, syncDrafts);
-  }, [access]);
-
-  useEffect(() => {
     if (!modalOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !busy) {
@@ -215,13 +185,13 @@ export function UploadPanel() {
     }
   }
 
-  async function finish(id: string, signal: AbortSignal, sourceDraftId?: string) {
+  async function finish(id: string, signal: AbortSignal) {
     setPhase("Checking uploaded bytes...");
     try {
-      applySavedDocument((await processUpload(id, signal)).document, sourceDraftId);
+      applySavedDocument((await processUpload(id, signal)).document);
     } catch (failure) {
       if (failure instanceof DocumentRequestError && failure.code === "UPLOAD_FINALIZING") {
-        applySavedDocument((await readUpload(id, signal)).document, sourceDraftId);
+        applySavedDocument((await readUpload(id, signal)).document);
       }
       throw failure;
     }
@@ -233,7 +203,7 @@ export function UploadPanel() {
     setDocument(initialized.document);
     setUploadReference(initialized.document.id);
     if (initialized.document.uploadStatus === "ACCEPTED") {
-      applySavedDocument(initialized.document, selected.sourceDraftId);
+      applySavedDocument(initialized.document);
       return;
     }
     if (initialized.upload) {
@@ -251,7 +221,7 @@ export function UploadPanel() {
       await response.body?.cancel();
       if (!response.ok && response.status !== 412) throw new DocumentRequestError("UPLOAD_STORAGE_UNAVAILABLE");
     }
-    await finish(initialized.document.id, signal, selected.sourceDraftId);
+    await finish(initialized.document.id, signal);
   }
 
   function handleSelectedFile(selected: File | null) {
@@ -300,33 +270,6 @@ export function UploadPanel() {
         };
       }
       await upload(attempt.current, signal);
-    });
-  }
-
-  function submitDraftUpload() {
-    const selectedDraft = readyDrafts.find((entry) => entry.id === selectedDraftId);
-    if (!selectedDraft) {
-      setError("Select a draft to upload.");
-      return;
-    }
-    const docxFile = buildDraftDocxFile(selectedDraft);
-    void run(async (signal) => {
-      const digest = await crypto.subtle.digest("SHA-256", await docxFile.arrayBuffer());
-      if (signal.aborted) return;
-      const nextAttempt: UploadAttempt = {
-        file: docxFile,
-        sourceDraftId: selectedDraft.id,
-        input: {
-          requestKey: crypto.randomUUID(),
-          title: selectedDraft.title.trim().slice(0, 200),
-          fileName: docxFile.name,
-          mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-          sizeBytes: docxFile.size,
-          sha256: Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join(""),
-        },
-      };
-      attempt.current = nextAttempt;
-      await upload(nextAttempt, signal);
     });
   }
 
@@ -472,7 +415,7 @@ export function UploadPanel() {
                 </h2>
                 {!document && (
                   <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-                    Upload a file or pick a draft from SOP Drafting. The text is extracted and the SOP goes to Review. It is used in answers once an admin sets it to Active.
+                    Upload a PDF or DOCX file. The text is extracted and the SOP goes to Review. It is used in answers once an admin sets it to Active.
                   </p>
                 )}
               </div>
@@ -604,216 +547,113 @@ export function UploadPanel() {
                 </div>
               </div>
             ) : (
-              <div className="mt-5 space-y-5">
-                <div className="inline-flex border border-border">
-                  <button
-                    type="button"
-                    onClick={() => setModalTab("file")}
-                    className={`min-h-11 cursor-pointer px-4 text-xs font-bold ${
-                      modalTab === "file"
-                        ? "bg-primary text-primary-foreground"
-                        : "bg-card text-foreground hover:bg-muted"
-                    }`}
-                  >
-                    Upload file
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setModalTab("draft")}
-                    className={`flex min-h-11 cursor-pointer items-center gap-2 border-l border-border px-4 text-xs font-bold ${
-                      modalTab === "draft"
-                        ? "bg-primary text-primary-foreground"
-                        : "bg-card text-foreground hover:bg-muted"
-                    }`}
-                  >
-                    <span>From Draft SOP</span>
-                    <span
-                      className={`tabular-nums px-1.5 py-0.5 font-mono text-[10px] font-bold ${
-                        modalTab === "draft"
-                          ? "bg-white text-foreground"
-                          : "bg-primary text-primary-foreground"
-                      }`}
-                    >
-                      {readyDrafts.length}
-                    </span>
-                  </button>
-                </div>
-
-                {modalTab === "file" ? (
-                  <form
-                    noValidate
-                    className="space-y-5"
-                    onSubmit={(event) => {
-                      void handleSubmit(submitFileUpload)(event);
+              <div className="mt-5">
+                <form
+                  noValidate
+                  className="space-y-5"
+                  onSubmit={(event) => {
+                    void handleSubmit(submitFileUpload)(event);
+                  }}
+                  onChange={editForm}
+                >
+                  <div
+                    onDragOver={(event) => {
+                      event.preventDefault();
+                      if (!busy) setIsDragging(true);
                     }}
-                    onChange={editForm}
+                    onDragLeave={() => setIsDragging(false)}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      setIsDragging(false);
+                      if (busy) return;
+                      const dropped = event.dataTransfer.files?.[0] ?? null;
+                      if (dropped) handleSelectedFile(dropped);
+                    }}
+                    onClick={() => {
+                      if (!busy) fileInput.current?.click();
+                    }}
+                    className={`cursor-pointer border-2 border-dashed p-7 text-center transition-colors ${
+                      isDragging
+                        ? "border-vermilion bg-[#fef9e7]"
+                        : "border-[#cbd5e1] bg-background hover:border-border"
+                    }`}
                   >
-                    <div
-                      onDragOver={(event) => {
-                        event.preventDefault();
-                        if (!busy) setIsDragging(true);
-                      }}
-                      onDragLeave={() => setIsDragging(false)}
-                      onDrop={(event) => {
-                        event.preventDefault();
-                        setIsDragging(false);
-                        if (busy) return;
-                        const dropped = event.dataTransfer.files?.[0] ?? null;
-                        if (dropped) handleSelectedFile(dropped);
-                      }}
-                      onClick={() => {
-                        if (!busy) fileInput.current?.click();
-                      }}
-                      className={`cursor-pointer border-2 border-dashed p-7 text-center transition-colors ${
-                        isDragging
-                          ? "border-vermilion bg-[#fef9e7]"
-                          : "border-[#cbd5e1] bg-background hover:border-border"
-                      }`}
-                    >
-                      <UploadCloud className="mx-auto h-7 w-7 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
-                      <p className="mt-2 text-sm font-semibold text-foreground">
-                        Drop a file here or click to browse
-                      </p>
-                      <p className="mt-1 text-xs text-muted-foreground">PDF or DOCX, up to 20 MB</p>
-                      {file && (
-                        <p className="mt-3 break-all border border-hairline bg-card px-2.5 py-1.5 font-mono text-xs font-semibold text-foreground">
-                          Selected: {file.name}
-                        </p>
-                      )}
-                      <input
-                        ref={fileInput}
-                        id="sop-file"
-                        type="file"
-                        accept=".pdf,.docx"
-                        disabled={busy}
-                        aria-label="SOP file"
-                        className="sr-only"
-                        onChange={(event) => {
-                          handleSelectedFile(event.target.files?.[0] ?? null);
-                        }}
-                      />
-                    </div>
-                    {fileError && (
-                      <p id="sop-file-error" className="text-xs font-semibold text-destructive" role="alert">
-                        {fileError}
+                    <UploadCloud className="mx-auto h-7 w-7 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+                    <p className="mt-2 text-sm font-semibold text-foreground">
+                      Drop a file here or click to browse
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">PDF or DOCX, up to 20 MB</p>
+                    {file && (
+                      <p className="mt-3 break-all border border-hairline bg-card px-2.5 py-1.5 font-mono text-xs font-semibold text-foreground">
+                        Selected: {file.name}
                       </p>
                     )}
-
-                    <div className="space-y-1.5">
-                      <label
-                        htmlFor="sop-title"
-                        className="block text-[10px] font-bold uppercase tracking-wider text-muted-foreground"
-                      >
-                        Title
-                      </label>
-                      <input
-                        id="sop-title"
-                        className={inputClassName}
-                        disabled={busy}
-                        maxLength={200}
-                        placeholder="e.g. Workplace Safety Guidelines"
-                        aria-invalid={Boolean(errors.title)}
-                        aria-describedby={errors.title ? "sop-title-error" : undefined}
-                        {...register("title", {
-                          required: "Enter the SOP title.",
-                          validate: (value) => value.trim().length > 0 || "Enter the SOP title.",
-                          maxLength: { value: 200, message: "Use a title of 200 characters or fewer." },
-                        })}
-                      />
-                      {errors.title && (
-                        <p id="sop-title-error" className="text-xs font-semibold text-destructive">
-                          {errors.title.message}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="flex justify-end gap-2.5 pt-2">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => setModalOpen(false)}
-                        className={buttonClass("secondary")}
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={busy || !file}
-                        className={buttonClass("primary")}
-                      >
-                        {busy && <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.75} aria-hidden="true" />}
-                        <span>Upload</span>
-                      </button>
-                    </div>
-                  </form>
-                ) : (
-                  <div className="space-y-5">
-                    {readyDrafts.length === 0 ? (
-                      <div className="border border-hairline bg-background p-5 text-center">
-                        <p className="text-sm font-semibold text-foreground">No drafts ready to upload</p>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          Create a draft from handwritten SOP photos in SOP Drafting first.
-                        </p>
-                        <Link href="/drafting" className={`mt-4 ${buttonClass("primary", "sm")}`}>
-                          Go to SOP Drafting
-                        </Link>
-                      </div>
-                    ) : (
-                      <ul className="space-y-2">
-                        {readyDrafts.map((draft) => {
-                          const isSelected = draft.id === selectedDraftId;
-                          return (
-                            <li key={draft.id}>
-                              <button
-                                type="button"
-                                onClick={() => setSelectedDraftId(draft.id)}
-                                className={`flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 border p-3 text-left ${
-                                  isSelected
-                                    ? "border-2 border-border bg-[#fef9e7]"
-                                    : "border-hairline bg-card hover:bg-muted"
-                                }`}
-                              >
-                                <div className="flex min-w-0 items-center gap-2.5">
-                                  <FileText className="h-4 w-4 shrink-0 text-foreground" strokeWidth={1.75} aria-hidden="true" />
-                                  <div className="min-w-0">
-                                    <p className="truncate text-sm font-semibold text-foreground">
-                                      {draft.title}
-                                    </p>
-                                    <p className="text-xs text-muted-foreground">
-                                      {draft.steps.length} steps · {draft.photoCount}{" "}
-                                      {draft.photoCount === 1 ? "photo" : "photos"}
-                                    </p>
-                                  </div>
-                                </div>
-                                <StatusBadge label="Draft" tone="pending" />
-                              </button>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )}
-
-                    <div className="flex justify-end gap-2.5 pt-2">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => setModalOpen(false)}
-                        className={buttonClass("secondary")}
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy || !selectedDraftId}
-                        onClick={submitDraftUpload}
-                        className={buttonClass("primary")}
-                      >
-                        {busy && <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.75} aria-hidden="true" />}
-                        <span>Upload</span>
-                      </button>
-                    </div>
+                    <input
+                      ref={fileInput}
+                      id="sop-file"
+                      type="file"
+                      accept=".pdf,.docx"
+                      disabled={busy}
+                      aria-label="SOP file"
+                      className="sr-only"
+                      onChange={(event) => {
+                        handleSelectedFile(event.target.files?.[0] ?? null);
+                      }}
+                    />
                   </div>
-                )}
+                  {fileError && (
+                    <p id="sop-file-error" className="text-xs font-semibold text-destructive" role="alert">
+                      {fileError}
+                    </p>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="sop-title"
+                      className="block text-[10px] font-bold uppercase tracking-wider text-muted-foreground"
+                    >
+                      Title
+                    </label>
+                    <input
+                      id="sop-title"
+                      className={inputClassName}
+                      disabled={busy}
+                      maxLength={200}
+                      placeholder="e.g. Workplace Safety Guidelines"
+                      aria-invalid={Boolean(errors.title)}
+                      aria-describedby={errors.title ? "sop-title-error" : undefined}
+                      {...register("title", {
+                        required: "Enter the SOP title.",
+                        validate: (value) => value.trim().length > 0 || "Enter the SOP title.",
+                        maxLength: { value: 200, message: "Use a title of 200 characters or fewer." },
+                      })}
+                    />
+                    {errors.title && (
+                      <p id="sop-title-error" className="text-xs font-semibold text-destructive">
+                        {errors.title.message}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex justify-end gap-2.5 pt-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setModalOpen(false)}
+                      className={buttonClass("secondary")}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={busy || !file}
+                      className={buttonClass("primary")}
+                    >
+                      {busy && <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.75} aria-hidden="true" />}
+                      <span>Upload</span>
+                    </button>
+                  </div>
+                </form>
               </div>
             )}
 
