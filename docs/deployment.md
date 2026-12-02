@@ -10,7 +10,7 @@ The existing `.github/workflows/ci.yml` runs project checks on pushes/pull reque
 
 Native Git publication now works after the user completed Git Credential Manager browser sign-in. Branch `codex/s01-foundation` tracks its matching origin branch, and hosted foundation run `44485878184` passed for candidate `59fa63f7df02489a6730b02f6cbbb2383c255503`. The connector's earlier HTTP 403 is historical and was not resolved or retested; publication used native Git. No master merge, image-registry publication or production deployment occurred.
 
-**Standing deployment rule (recorded 2 December 2026):** Every authorized production deployment must push the changes to `master` first, then deploy the pushed `master` revision to the production VPS. Never deploy unpushed or branch-only local changes directly to the production VPS.
+**Standing deployment rule (recorded 2 December 2026):** For every authorized production deployment, commit and push changes to the current branch, open a Pull Request (PR) to `master` and merge it into `master`, then deploy the merged `master` revision to the production VPS. Never push directly to `master` or deploy unpushed/branch-only local changes directly to the production VPS.
 
 ## Local runtime
 
