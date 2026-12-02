@@ -1,0 +1,2573 @@
+{
+  "id": "sop-unified-v1",
+  "name": "AI SOP Assistant - Unified Workflow (Probe, Ingestion, Chat)",
+  "active": true,
+  "nodes": [
+    {
+      "id": "probe-ingress",
+      "name": "Health Probe - Signed dispatch",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "probe-health",
+        "authentication": "jwtAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "credentials": {
+        "jwtAuth": {
+          "id": "sop-s03-dispatch-v1",
+          "name": "sop-s03-dispatch-v1"
+        }
+      },
+      "onError": "stopWorkflow",
+      "webhookId": "probe-health"
+    },
+    {
+      "id": "probe-gate",
+      "name": "Health Probe - Validate dispatch policy",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "valid",
+              "leftValue": "={{ (() => { const p=$json.jwtPayload; const b=$json.body; const now=Math.floor(Date.now()/1000); const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i; return p && typeof p==='object' && !Array.isArray(p) && b && typeof b==='object' && !Array.isArray(b) && Object.keys(b).length===0 && Object.keys($json.query||{}).length===0 && JSON.stringify(Object.keys(p).sort())===JSON.stringify([\"v\",\"workflow\",\"purpose\",\"iss\",\"aud\",\"method\",\"path\",\"jobId\",\"attemptId\",\"attemptNumber\",\"dispatchNonce\",\"scenario\",\"jti\",\"iat\",\"nbf\",\"exp\"].sort()) && p.v===1 && p.workflow==='probe-health' && p.purpose==='dispatch' && p.iss==='sop-app' && p.aud==='sop-n8n' && p.method==='POST' && p.path==='/webhook/probe-health' && uuid.test(p.jobId) && uuid.test(p.attemptId) && uuid.test(p.dispatchNonce) && p.jti===p.dispatchNonce && Number.isInteger(p.attemptNumber) && p.attemptNumber>=1 && p.attemptNumber<=3 && ['success','validation_failure'].includes(p.scenario) && [p.iat,p.nbf,p.exp].every(Number.isInteger) && p.iat<=now+3 && p.iat>=now-60 && p.nbf<=p.iat && p.nbf<=now+3 && p.exp>now-3 && p.exp>p.iat && p.exp-p.iat<=60; })() }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "probe-reject",
+      "name": "Health Probe - Reject invalid dispatch",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "errorType": "errorMessage",
+        "errorMessage": "INVALID_WORKFLOW_DISPATCH"
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "probe-build-1",
+      "name": "Health Probe - Build claim",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "mode": "raw",
+        "includeOtherFields": false,
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Health Probe - Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'probe-health',jobId:p.jobId,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':1',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'claim',method:'POST',path:'/api/internal/jobs/'+p.jobId+'/claim',executionId:String($execution.id),step:1,outcome:'pass'}; })()) }}",
+        "options": {}
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "probe-sign-1",
+      "name": "Health Probe - Sign claim",
+      "type": "n8n-nodes-base.jwt",
+      "typeVersion": 1,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "operation": "sign",
+        "useJson": true,
+        "claimsJson": "={{ JSON.stringify($json) }}",
+        "headerClaims": "{\"typ\":\"JWT\"}",
+        "options": {
+          "algorithm": "RS256"
+        }
+      },
+      "credentials": {
+        "jwtAuth": {
+          "id": "sop-s03-callback-v1",
+          "name": "sop-s03-callback-v1"
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "probe-send-1",
+      "name": "Health Probe - Send claim",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://app:3000' + $('Health Probe - Build claim').first().json.path }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $json.token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {
+          "timeout": 5000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "probe-build-2",
+      "name": "Health Probe - Build processing",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "mode": "raw",
+        "includeOtherFields": false,
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Health Probe - Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'probe-health',jobId:p.jobId,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':2',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'callback',method:'POST',path:'/api/internal/jobs/'+p.jobId+'/callback',executionId:String($execution.id),step:2,outcome:'pass'}; })()) }}",
+        "options": {}
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "probe-sign-2",
+      "name": "Health Probe - Sign processing",
+      "type": "n8n-nodes-base.jwt",
+      "typeVersion": 1,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "operation": "sign",
+        "useJson": true,
+        "claimsJson": "={{ JSON.stringify($json) }}",
+        "headerClaims": "{\"typ\":\"JWT\"}",
+        "options": {
+          "algorithm": "RS256"
+        }
+      },
+      "credentials": {
+        "jwtAuth": {
+          "id": "sop-s03-callback-v1",
+          "name": "sop-s03-callback-v1"
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "probe-send-2",
+      "name": "Health Probe - Send processing",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://app:3000' + $('Health Probe - Build processing').first().json.path }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $json.token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {
+          "timeout": 5000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "probe-build-3",
+      "name": "Health Probe - Build deterministic check",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1980,
+        0
+      ],
+      "parameters": {
+        "mode": "raw",
+        "includeOtherFields": false,
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Health Probe - Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'probe-health',jobId:p.jobId,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':3',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'callback',method:'POST',path:'/api/internal/jobs/'+p.jobId+'/callback',executionId:String($execution.id),step:3,outcome:p.scenario==='validation_failure'?'fail':'pass'}; })()) }}",
+        "options": {}
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "probe-sign-3",
+      "name": "Health Probe - Sign deterministic check",
+      "type": "n8n-nodes-base.jwt",
+      "typeVersion": 1,
+      "position": [
+        2200,
+        0
+      ],
+      "parameters": {
+        "operation": "sign",
+        "useJson": true,
+        "claimsJson": "={{ JSON.stringify($json) }}",
+        "headerClaims": "{\"typ\":\"JWT\"}",
+        "options": {
+          "algorithm": "RS256"
+        }
+      },
+      "credentials": {
+        "jwtAuth": {
+          "id": "sop-s03-callback-v1",
+          "name": "sop-s03-callback-v1"
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "probe-send-3",
+      "name": "Health Probe - Send deterministic check",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2420,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://app:3000' + $('Health Probe - Build deterministic check').first().json.path }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $json.token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {
+          "timeout": 5000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "probe-continue-after-check",
+      "name": "Health Probe - Continue only after synthetic pass",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2640,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "valid",
+              "leftValue": "={{ $('Health Probe - Signed dispatch').first().json.jwtPayload.scenario === 'success' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "probe-build-4",
+      "name": "Health Probe - Build judge stub",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2860,
+        0
+      ],
+      "parameters": {
+        "mode": "raw",
+        "includeOtherFields": false,
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Health Probe - Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'probe-health',jobId:p.jobId,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':4',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'callback',method:'POST',path:'/api/internal/jobs/'+p.jobId+'/callback',executionId:String($execution.id),step:4,outcome:'pass'}; })()) }}",
+        "options": {}
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "probe-sign-4",
+      "name": "Health Probe - Sign judge stub",
+      "type": "n8n-nodes-base.jwt",
+      "typeVersion": 1,
+      "position": [
+        3080,
+        0
+      ],
+      "parameters": {
+        "operation": "sign",
+        "useJson": true,
+        "claimsJson": "={{ JSON.stringify($json) }}",
+        "headerClaims": "{\"typ\":\"JWT\"}",
+        "options": {
+          "algorithm": "RS256"
+        }
+      },
+      "credentials": {
+        "jwtAuth": {
+          "id": "sop-s03-callback-v1",
+          "name": "sop-s03-callback-v1"
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "probe-send-4",
+      "name": "Health Probe - Send judge stub",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3300,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://app:3000' + $('Health Probe - Build judge stub').first().json.path }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $json.token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {
+          "timeout": 5000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "probe-build-5",
+      "name": "Health Probe - Build synthetic completion",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3520,
+        0
+      ],
+      "parameters": {
+        "mode": "raw",
+        "includeOtherFields": false,
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Health Probe - Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'probe-health',jobId:p.jobId,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':5',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'callback',method:'POST',path:'/api/internal/jobs/'+p.jobId+'/callback',executionId:String($execution.id),step:5,outcome:'pass'}; })()) }}",
+        "options": {}
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "probe-sign-5",
+      "name": "Health Probe - Sign synthetic completion",
+      "type": "n8n-nodes-base.jwt",
+      "typeVersion": 1,
+      "position": [
+        3740,
+        0
+      ],
+      "parameters": {
+        "operation": "sign",
+        "useJson": true,
+        "claimsJson": "={{ JSON.stringify($json) }}",
+        "headerClaims": "{\"typ\":\"JWT\"}",
+        "options": {
+          "algorithm": "RS256"
+        }
+      },
+      "credentials": {
+        "jwtAuth": {
+          "id": "sop-s03-callback-v1",
+          "name": "sop-s03-callback-v1"
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "probe-send-5",
+      "name": "Health Probe - Send synthetic completion",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3960,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://app:3000' + $('Health Probe - Build synthetic completion').first().json.path }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $json.token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {
+          "timeout": 5000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "ingestion-ingress",
+      "name": "Document Ingestion - Signed dispatch",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        600
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "document-ingestion",
+        "authentication": "jwtAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "credentials": {
+        "jwtAuth": {
+          "id": "sop-s03-dispatch-v1",
+          "name": "sop-s03-dispatch-v1"
+        }
+      },
+      "onError": "stopWorkflow",
+      "webhookId": "document-ingestion"
+    },
+    {
+      "id": "ingestion-gate",
+      "name": "Document Ingestion - Validate dispatch policy",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        220,
+        600
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "valid",
+              "leftValue": "={{ (() => { const p=$json.jwtPayload; const b=$json.body; const now=Math.floor(Date.now()/1000); const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i; const hex64=/^[a-f0-9]{64}$/; return p && typeof p==='object' && !Array.isArray(p) && b && typeof b==='object' && !Array.isArray(b) && Object.keys(b).length===0 && Object.keys($json.query||{}).length===0 && JSON.stringify(Object.keys(p).sort())===JSON.stringify([\"v\",\"workflow\",\"purpose\",\"iss\",\"aud\",\"method\",\"path\",\"jobId\",\"documentId\",\"sourceSha256\",\"pipelineVersion\",\"attemptId\",\"attemptNumber\",\"dispatchNonce\",\"jti\",\"iat\",\"nbf\",\"exp\"].sort()) && p.v===1 && p.workflow==='document-ingestion' && p.purpose==='dispatch' && p.iss==='sop-app' && p.aud==='sop-n8n' && p.method==='POST' && p.path==='/webhook/document-ingestion' && uuid.test(p.jobId) && uuid.test(p.documentId) && hex64.test(p.sourceSha256) && typeof p.pipelineVersion==='string' && p.pipelineVersion.length>=1 && p.pipelineVersion.length<=64 && uuid.test(p.attemptId) && uuid.test(p.dispatchNonce) && p.jti===p.dispatchNonce && Number.isInteger(p.attemptNumber) && p.attemptNumber>=1 && p.attemptNumber<=3 && [p.iat,p.nbf,p.exp].every(Number.isInteger) && p.iat<=now+3 && p.iat>=now-60 && p.nbf<=p.iat && p.nbf<=now+3 && p.exp>now-3 && p.exp>p.iat && p.exp-p.iat<=60; })() }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "ingestion-reject",
+      "name": "Document Ingestion - Reject invalid dispatch",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        440,
+        780
+      ],
+      "parameters": {
+        "errorType": "errorMessage",
+        "errorMessage": "INVALID_WORKFLOW_DISPATCH"
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "ingestion-build-claim",
+      "name": "Document Ingestion - Build claim",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        440,
+        600
+      ],
+      "parameters": {
+        "mode": "raw",
+        "includeOtherFields": false,
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Document Ingestion - Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'document-ingestion',jobId:p.jobId,documentId:p.documentId,sourceSha256:p.sourceSha256,pipelineVersion:p.pipelineVersion,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':claim',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'claim',method:'POST',path:'/api/internal/ingestion/'+p.jobId+'/claim',executionId:String($execution.id)}; })()) }}",
+        "options": {}
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "ingestion-sign-claim",
+      "name": "Document Ingestion - Sign claim",
+      "type": "n8n-nodes-base.jwt",
+      "typeVersion": 1,
+      "position": [
+        660,
+        600
+      ],
+      "parameters": {
+        "operation": "sign",
+        "useJson": true,
+        "claimsJson": "={{ JSON.stringify($json) }}",
+        "headerClaims": "{\"typ\":\"JWT\"}",
+        "options": {
+          "algorithm": "RS256"
+        }
+      },
+      "credentials": {
+        "jwtAuth": {
+          "id": "sop-s03-callback-v1",
+          "name": "sop-s03-callback-v1"
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "ingestion-send-claim",
+      "name": "Document Ingestion - Send claim",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        600
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://app:3000' + $('Document Ingestion - Build claim').first().json.path }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $json.token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {
+          "timeout": 10000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "ingestion-build-extract",
+      "name": "Document Ingestion - Build extract",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1100,
+        600
+      ],
+      "parameters": {
+        "mode": "raw",
+        "includeOtherFields": false,
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Document Ingestion - Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'document-ingestion',jobId:p.jobId,documentId:p.documentId,sourceSha256:p.sourceSha256,pipelineVersion:p.pipelineVersion,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':extract',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'extract',method:'POST',path:'/api/internal/ingestion/'+p.jobId+'/extract',executionId:String($execution.id)}; })()) }}",
+        "options": {}
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "ingestion-sign-extract",
+      "name": "Document Ingestion - Sign extract",
+      "type": "n8n-nodes-base.jwt",
+      "typeVersion": 1,
+      "position": [
+        1320,
+        600
+      ],
+      "parameters": {
+        "operation": "sign",
+        "useJson": true,
+        "claimsJson": "={{ JSON.stringify($json) }}",
+        "headerClaims": "{\"typ\":\"JWT\"}",
+        "options": {
+          "algorithm": "RS256"
+        }
+      },
+      "credentials": {
+        "jwtAuth": {
+          "id": "sop-s03-callback-v1",
+          "name": "sop-s03-callback-v1"
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "ingestion-send-extract",
+      "name": "Document Ingestion - Send extract",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        600
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://app:3000' + $('Document Ingestion - Build extract').first().json.path }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $json.token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ fileRefToken: $('Document Ingestion - Send claim').first().json.fileRefToken }) }}",
+        "options": {
+          "timeout": 180000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "ingestion-check-extract-ref-expired",
+      "name": "Document Ingestion - Check extract ref expired",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1760,
+        600
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "expired",
+              "leftValue": "={{ $json.statusCode === 401 && Boolean($json.body && $json.body.error && $json.body.error.code === 'SOURCE_REF_EXPIRED') }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "ingestion-build-renew-ref",
+      "name": "Document Ingestion - Build renew source ref",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1980,
+        420
+      ],
+      "parameters": {
+        "mode": "raw",
+        "includeOtherFields": false,
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Document Ingestion - Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'document-ingestion',jobId:p.jobId,documentId:p.documentId,sourceSha256:p.sourceSha256,pipelineVersion:p.pipelineVersion,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':renew-ref',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'renew-source-ref',method:'POST',path:'/api/internal/ingestion/'+p.jobId+'/renew-source-ref',executionId:String($execution.id)}; })()) }}",
+        "options": {}
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "ingestion-sign-renew-ref",
+      "name": "Document Ingestion - Sign renew source ref",
+      "type": "n8n-nodes-base.jwt",
+      "typeVersion": 1,
+      "position": [
+        2200,
+        420
+      ],
+      "parameters": {
+        "operation": "sign",
+        "useJson": true,
+        "claimsJson": "={{ JSON.stringify($json) }}",
+        "headerClaims": "{\"typ\":\"JWT\"}",
+        "options": {
+          "algorithm": "RS256"
+        }
+      },
+      "credentials": {
+        "jwtAuth": {
+          "id": "sop-s03-callback-v1",
+          "name": "sop-s03-callback-v1"
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "ingestion-send-renew-ref",
+      "name": "Document Ingestion - Send renew source ref",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2420,
+        420
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://app:3000' + $('Document Ingestion - Build renew source ref').first().json.path }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $json.token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {
+          "timeout": 10000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "ingestion-build-extract-retry",
+      "name": "Document Ingestion - Build extract retry",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2640,
+        420
+      ],
+      "parameters": {
+        "mode": "raw",
+        "includeOtherFields": false,
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Document Ingestion - Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'document-ingestion',jobId:p.jobId,documentId:p.documentId,sourceSha256:p.sourceSha256,pipelineVersion:p.pipelineVersion,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':extract-retry',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'extract',method:'POST',path:'/api/internal/ingestion/'+p.jobId+'/extract',executionId:String($execution.id)}; })()) }}",
+        "options": {}
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "ingestion-sign-extract-retry",
+      "name": "Document Ingestion - Sign extract retry",
+      "type": "n8n-nodes-base.jwt",
+      "typeVersion": 1,
+      "position": [
+        2860,
+        420
+      ],
+      "parameters": {
+        "operation": "sign",
+        "useJson": true,
+        "claimsJson": "={{ JSON.stringify($json) }}",
+        "headerClaims": "{\"typ\":\"JWT\"}",
+        "options": {
+          "algorithm": "RS256"
+        }
+      },
+      "credentials": {
+        "jwtAuth": {
+          "id": "sop-s03-callback-v1",
+          "name": "sop-s03-callback-v1"
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "ingestion-send-extract-retry",
+      "name": "Document Ingestion - Send extract retry",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3080,
+        420
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://app:3000' + $('Document Ingestion - Build extract retry').first().json.path }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $json.token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ fileRefToken: $('Document Ingestion - Send renew source ref').first().json.fileRefToken }) }}",
+        "options": {
+          "timeout": 180000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "ingestion-check-extract-ok",
+      "name": "Document Ingestion - Check extract ok",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1980,
+        720
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "accepted",
+              "leftValue": "={{ $json.statusCode >= 200 && $json.statusCode < 300 && Boolean($json.body && $json.body.accepted === true) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "ingestion-stop-extract-error",
+      "name": "Document Ingestion - Stop extract error",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        2200,
+        840
+      ],
+      "parameters": {
+        "errorType": "errorMessage",
+        "errorMessage": "INGESTION_EXTRACT_FAILED"
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "ingestion-build-chunk",
+      "name": "Document Ingestion - Build chunk",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3300,
+        600
+      ],
+      "parameters": {
+        "mode": "raw",
+        "includeOtherFields": false,
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Document Ingestion - Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'document-ingestion',jobId:p.jobId,documentId:p.documentId,sourceSha256:p.sourceSha256,pipelineVersion:p.pipelineVersion,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':chunk',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'chunk',method:'POST',path:'/api/internal/ingestion/'+p.jobId+'/chunk',executionId:String($execution.id)}; })()) }}",
+        "options": {}
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "ingestion-sign-chunk",
+      "name": "Document Ingestion - Sign chunk",
+      "type": "n8n-nodes-base.jwt",
+      "typeVersion": 1,
+      "position": [
+        3520,
+        600
+      ],
+      "parameters": {
+        "operation": "sign",
+        "useJson": true,
+        "claimsJson": "={{ JSON.stringify($json) }}",
+        "headerClaims": "{\"typ\":\"JWT\"}",
+        "options": {
+          "algorithm": "RS256"
+        }
+      },
+      "credentials": {
+        "jwtAuth": {
+          "id": "sop-s03-callback-v1",
+          "name": "sop-s03-callback-v1"
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "ingestion-send-chunk",
+      "name": "Document Ingestion - Send chunk",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3740,
+        600
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://app:3000' + $('Document Ingestion - Build chunk').first().json.path }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $json.token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "ingestion-build-embed",
+      "name": "Document Ingestion - Build embed",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3960,
+        600
+      ],
+      "parameters": {
+        "mode": "raw",
+        "includeOtherFields": false,
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Document Ingestion - Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'document-ingestion',jobId:p.jobId,documentId:p.documentId,sourceSha256:p.sourceSha256,pipelineVersion:p.pipelineVersion,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':embed',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'embed',method:'POST',path:'/api/internal/ingestion/'+p.jobId+'/embed',executionId:String($execution.id)}; })()) }}",
+        "options": {}
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "ingestion-sign-embed",
+      "name": "Document Ingestion - Sign embed",
+      "type": "n8n-nodes-base.jwt",
+      "typeVersion": 1,
+      "position": [
+        4180,
+        600
+      ],
+      "parameters": {
+        "operation": "sign",
+        "useJson": true,
+        "claimsJson": "={{ JSON.stringify($json) }}",
+        "headerClaims": "{\"typ\":\"JWT\"}",
+        "options": {
+          "algorithm": "RS256"
+        }
+      },
+      "credentials": {
+        "jwtAuth": {
+          "id": "sop-s03-callback-v1",
+          "name": "sop-s03-callback-v1"
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "ingestion-send-embed",
+      "name": "Document Ingestion - Send embed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4400,
+        600
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://app:3000' + $('Document Ingestion - Build embed').first().json.path }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $json.token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {
+          "timeout": 90000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "ingestion-build-complete",
+      "name": "Document Ingestion - Build complete",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        4620,
+        600
+      ],
+      "parameters": {
+        "mode": "raw",
+        "includeOtherFields": false,
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Document Ingestion - Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'document-ingestion',jobId:p.jobId,documentId:p.documentId,sourceSha256:p.sourceSha256,pipelineVersion:p.pipelineVersion,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,jti:p.attemptId+':'+$execution.id+':complete',iat:now,nbf:now,exp:now+30,iss:'sop-n8n',aud:'sop-app',purpose:'complete',method:'POST',path:'/api/internal/ingestion/'+p.jobId+'/complete',executionId:String($execution.id)}; })()) }}",
+        "options": {}
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "ingestion-sign-complete",
+      "name": "Document Ingestion - Sign complete",
+      "type": "n8n-nodes-base.jwt",
+      "typeVersion": 1,
+      "position": [
+        4840,
+        600
+      ],
+      "parameters": {
+        "operation": "sign",
+        "useJson": true,
+        "claimsJson": "={{ JSON.stringify($json) }}",
+        "headerClaims": "{\"typ\":\"JWT\"}",
+        "options": {
+          "algorithm": "RS256"
+        }
+      },
+      "credentials": {
+        "jwtAuth": {
+          "id": "sop-s03-callback-v1",
+          "name": "sop-s03-callback-v1"
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "ingestion-send-complete",
+      "name": "Document Ingestion - Send complete",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5060,
+        600
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://app:3000' + $('Document Ingestion - Build complete').first().json.path }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $json.token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "chat-ingress",
+      "name": "Chat Orchestration - Signed dispatch",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        1400
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "chat-orchestration",
+        "authentication": "jwtAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "credentials": {
+        "jwtAuth": {
+          "id": "sop-s03-dispatch-v1",
+          "name": "sop-s03-dispatch-v1"
+        }
+      },
+      "onError": "stopWorkflow",
+      "webhookId": "chat-orchestration"
+    },
+    {
+      "id": "chat-gate",
+      "name": "Chat Orchestration - Validate dispatch policy",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        220,
+        1400
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "valid",
+              "leftValue": "={{ (() => { const p=$json.jwtPayload; const b=$json.body; const q=$json.query; const now=Math.floor(Date.now()/1000); const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i; return Boolean(p && typeof p==='object' && !Array.isArray(p) && b && typeof b==='object' && !Array.isArray(b) && Object.keys(b).length===0 && (q===undefined || (q && typeof q==='object' && !Array.isArray(q) && Object.keys(q).length===0)) && JSON.stringify(Object.keys(p).sort())===JSON.stringify([\"v\",\"workflow\",\"purpose\",\"iss\",\"aud\",\"method\",\"path\",\"jobId\",\"conversationId\",\"requestKey\",\"attemptId\",\"attemptNumber\",\"dispatchNonce\",\"jti\",\"iat\",\"nbf\",\"exp\"].sort()) && p.v===1 && p.workflow==='chat-orchestration' && p.purpose==='dispatch' && p.iss==='sop-app' && p.aud==='sop-n8n' && p.method==='POST' && p.path==='/webhook/chat-orchestration' && [p.jobId,p.conversationId,p.requestKey,p.attemptId,p.dispatchNonce].every(v=>typeof v==='string'&&uuid.test(v)) && p.jti===p.dispatchNonce && Number.isInteger(p.attemptNumber) && p.attemptNumber>=1 && p.attemptNumber<=3 && [p.iat,p.nbf,p.exp].every(Number.isInteger) && p.iat<=now+3 && p.iat>=now-60 && p.nbf<=p.iat && p.nbf<=now+3 && p.exp>now-3 && p.exp>p.iat && p.exp-p.iat<=60); })() }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "chat-reject",
+      "name": "Chat Orchestration - Reject invalid dispatch",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        440,
+        1620
+      ],
+      "parameters": {
+        "errorType": "errorMessage",
+        "errorMessage": "INVALID_WORKFLOW_DISPATCH"
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "chat-build-claim",
+      "name": "Chat Orchestration - Build claim",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        440,
+        1400
+      ],
+      "parameters": {
+        "mode": "raw",
+        "includeOtherFields": false,
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Chat Orchestration - Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'chat-orchestration',purpose:'claim',iss:'sop-n8n',aud:'sop-app',method:'POST',path:'/api/internal/chat/'+p.jobId+'/claim',jobId:p.jobId,conversationId:p.conversationId,requestKey:p.requestKey,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,executionId:String($execution.id),jti:p.attemptId+':'+$execution.id+':claim',iat:now,nbf:now,exp:now+60}; })()) }}",
+        "options": {}
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "chat-sign-claim",
+      "name": "Chat Orchestration - Sign claim",
+      "type": "n8n-nodes-base.jwt",
+      "typeVersion": 1,
+      "position": [
+        660,
+        1400
+      ],
+      "parameters": {
+        "operation": "sign",
+        "useJson": true,
+        "claimsJson": "={{ JSON.stringify($json) }}",
+        "headerClaims": "{\"typ\":\"JWT\"}",
+        "options": {
+          "algorithm": "RS256"
+        }
+      },
+      "credentials": {
+        "jwtAuth": {
+          "id": "sop-s03-callback-v1",
+          "name": "sop-s03-callback-v1"
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "chat-call-claim",
+      "name": "Chat Orchestration - Call claim",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        1400
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://app:3000' + $('Chat Orchestration - Build claim').first().json.path }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $json.token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {
+          "timeout": 10000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "chat-build-retrieve",
+      "name": "Chat Orchestration - Build retrieve",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1100,
+        1400
+      ],
+      "parameters": {
+        "mode": "raw",
+        "includeOtherFields": false,
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Chat Orchestration - Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'chat-orchestration',purpose:'retrieve',iss:'sop-n8n',aud:'sop-app',method:'POST',path:'/api/internal/chat/'+p.jobId+'/retrieve',jobId:p.jobId,conversationId:p.conversationId,requestKey:p.requestKey,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,executionId:String($execution.id),jti:p.attemptId+':'+$execution.id+':retrieve',iat:now,nbf:now,exp:now+60}; })()) }}",
+        "options": {}
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "chat-sign-retrieve",
+      "name": "Chat Orchestration - Sign retrieve",
+      "type": "n8n-nodes-base.jwt",
+      "typeVersion": 1,
+      "position": [
+        1320,
+        1400
+      ],
+      "parameters": {
+        "operation": "sign",
+        "useJson": true,
+        "claimsJson": "={{ JSON.stringify($json) }}",
+        "headerClaims": "{\"typ\":\"JWT\"}",
+        "options": {
+          "algorithm": "RS256"
+        }
+      },
+      "credentials": {
+        "jwtAuth": {
+          "id": "sop-s03-callback-v1",
+          "name": "sop-s03-callback-v1"
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "chat-call-retrieve",
+      "name": "Chat Orchestration - Call retrieve",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        1400
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://app:3000' + $('Chat Orchestration - Build retrieve').first().json.path }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $json.token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "chat-check-retrieve-terminal",
+      "name": "Chat Orchestration - Check retrieve terminal",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1760,
+        1400
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "terminal",
+              "leftValue": "={{ Boolean($json && $json.terminal === true) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "chat-build-generate",
+      "name": "Chat Orchestration - Build generate",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1980,
+        1400
+      ],
+      "parameters": {
+        "mode": "raw",
+        "includeOtherFields": false,
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Chat Orchestration - Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'chat-orchestration',purpose:'generate',iss:'sop-n8n',aud:'sop-app',method:'POST',path:'/api/internal/chat/'+p.jobId+'/generate',jobId:p.jobId,conversationId:p.conversationId,requestKey:p.requestKey,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,executionId:String($execution.id),jti:p.attemptId+':'+$execution.id+':generate',iat:now,nbf:now,exp:now+60}; })()) }}",
+        "options": {}
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "chat-sign-generate",
+      "name": "Chat Orchestration - Sign generate",
+      "type": "n8n-nodes-base.jwt",
+      "typeVersion": 1,
+      "position": [
+        2200,
+        1400
+      ],
+      "parameters": {
+        "operation": "sign",
+        "useJson": true,
+        "claimsJson": "={{ JSON.stringify($json) }}",
+        "headerClaims": "{\"typ\":\"JWT\"}",
+        "options": {
+          "algorithm": "RS256"
+        }
+      },
+      "credentials": {
+        "jwtAuth": {
+          "id": "sop-s03-callback-v1",
+          "name": "sop-s03-callback-v1"
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "chat-call-generate",
+      "name": "Chat Orchestration - Call generate",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2420,
+        1400
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://app:3000' + $('Chat Orchestration - Build generate').first().json.path }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $json.token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "chat-check-generate-terminal",
+      "name": "Chat Orchestration - Check generate terminal",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2640,
+        1400
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "terminal",
+              "leftValue": "={{ Boolean($json && $json.terminal === true) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "chat-build-validate",
+      "name": "Chat Orchestration - Build validate",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2860,
+        1400
+      ],
+      "parameters": {
+        "mode": "raw",
+        "includeOtherFields": false,
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Chat Orchestration - Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'chat-orchestration',purpose:'validate',iss:'sop-n8n',aud:'sop-app',method:'POST',path:'/api/internal/chat/'+p.jobId+'/validate',jobId:p.jobId,conversationId:p.conversationId,requestKey:p.requestKey,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,executionId:String($execution.id),jti:p.attemptId+':'+$execution.id+':validate',iat:now,nbf:now,exp:now+60}; })()) }}",
+        "options": {}
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "chat-sign-validate",
+      "name": "Chat Orchestration - Sign validate",
+      "type": "n8n-nodes-base.jwt",
+      "typeVersion": 1,
+      "position": [
+        3080,
+        1400
+      ],
+      "parameters": {
+        "operation": "sign",
+        "useJson": true,
+        "claimsJson": "={{ JSON.stringify($json) }}",
+        "headerClaims": "{\"typ\":\"JWT\"}",
+        "options": {
+          "algorithm": "RS256"
+        }
+      },
+      "credentials": {
+        "jwtAuth": {
+          "id": "sop-s03-callback-v1",
+          "name": "sop-s03-callback-v1"
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "chat-call-validate",
+      "name": "Chat Orchestration - Call validate",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3300,
+        1400
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://app:3000' + $('Chat Orchestration - Build validate').first().json.path }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $json.token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "chat-build-fail",
+      "name": "Chat Orchestration - Build fail",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2200,
+        1680
+      ],
+      "parameters": {
+        "mode": "raw",
+        "includeOtherFields": false,
+        "jsonOutput": "={{ JSON.stringify((() => { const p=$('Chat Orchestration - Signed dispatch').first().json.jwtPayload; const now=Math.floor(Date.now()/1000); return {v:1,workflow:'chat-orchestration',purpose:'fail',iss:'sop-n8n',aud:'sop-app',method:'POST',path:'/api/internal/chat/'+p.jobId+'/fail',jobId:p.jobId,conversationId:p.conversationId,requestKey:p.requestKey,attemptId:p.attemptId,attemptNumber:p.attemptNumber,dispatchNonce:p.dispatchNonce,executionId:String($execution.id),jti:p.attemptId+':'+$execution.id+':fail',iat:now,nbf:now,exp:now+60}; })()) }}",
+        "options": {}
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "chat-sign-fail",
+      "name": "Chat Orchestration - Sign fail",
+      "type": "n8n-nodes-base.jwt",
+      "typeVersion": 1,
+      "position": [
+        2420,
+        1680
+      ],
+      "parameters": {
+        "operation": "sign",
+        "useJson": true,
+        "claimsJson": "={{ JSON.stringify($json) }}",
+        "headerClaims": "{\"typ\":\"JWT\"}",
+        "options": {
+          "algorithm": "RS256"
+        }
+      },
+      "credentials": {
+        "jwtAuth": {
+          "id": "sop-s03-callback-v1",
+          "name": "sop-s03-callback-v1"
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "id": "chat-call-fail",
+      "name": "Chat Orchestration - Call fail",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2640,
+        1680
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://app:3000' + $('Chat Orchestration - Build fail').first().json.path }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $json.token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {
+          "timeout": 10000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "onError": "stopWorkflow"
+    }
+  ],
+  "connections": {
+    "Health Probe - Signed dispatch": {
+      "main": [
+        [
+          {
+            "node": "Health Probe - Validate dispatch policy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Health Probe - Validate dispatch policy": {
+      "main": [
+        [
+          {
+            "node": "Health Probe - Build claim",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Health Probe - Reject invalid dispatch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Health Probe - Build claim": {
+      "main": [
+        [
+          {
+            "node": "Health Probe - Sign claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Health Probe - Sign claim": {
+      "main": [
+        [
+          {
+            "node": "Health Probe - Send claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Health Probe - Send claim": {
+      "main": [
+        [
+          {
+            "node": "Health Probe - Build processing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Health Probe - Build processing": {
+      "main": [
+        [
+          {
+            "node": "Health Probe - Sign processing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Health Probe - Sign processing": {
+      "main": [
+        [
+          {
+            "node": "Health Probe - Send processing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Health Probe - Send processing": {
+      "main": [
+        [
+          {
+            "node": "Health Probe - Build deterministic check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Health Probe - Build deterministic check": {
+      "main": [
+        [
+          {
+            "node": "Health Probe - Sign deterministic check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Health Probe - Sign deterministic check": {
+      "main": [
+        [
+          {
+            "node": "Health Probe - Send deterministic check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Health Probe - Send deterministic check": {
+      "main": [
+        [
+          {
+            "node": "Health Probe - Continue only after synthetic pass",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Health Probe - Continue only after synthetic pass": {
+      "main": [
+        [
+          {
+            "node": "Health Probe - Build judge stub",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Health Probe - Build judge stub": {
+      "main": [
+        [
+          {
+            "node": "Health Probe - Sign judge stub",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Health Probe - Sign judge stub": {
+      "main": [
+        [
+          {
+            "node": "Health Probe - Send judge stub",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Health Probe - Send judge stub": {
+      "main": [
+        [
+          {
+            "node": "Health Probe - Build synthetic completion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Health Probe - Build synthetic completion": {
+      "main": [
+        [
+          {
+            "node": "Health Probe - Sign synthetic completion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Health Probe - Sign synthetic completion": {
+      "main": [
+        [
+          {
+            "node": "Health Probe - Send synthetic completion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document Ingestion - Signed dispatch": {
+      "main": [
+        [
+          {
+            "node": "Document Ingestion - Validate dispatch policy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document Ingestion - Validate dispatch policy": {
+      "main": [
+        [
+          {
+            "node": "Document Ingestion - Build claim",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Document Ingestion - Reject invalid dispatch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document Ingestion - Build claim": {
+      "main": [
+        [
+          {
+            "node": "Document Ingestion - Sign claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document Ingestion - Sign claim": {
+      "main": [
+        [
+          {
+            "node": "Document Ingestion - Send claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document Ingestion - Send claim": {
+      "main": [
+        [
+          {
+            "node": "Document Ingestion - Build extract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document Ingestion - Build extract": {
+      "main": [
+        [
+          {
+            "node": "Document Ingestion - Sign extract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document Ingestion - Sign extract": {
+      "main": [
+        [
+          {
+            "node": "Document Ingestion - Send extract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document Ingestion - Send extract": {
+      "main": [
+        [
+          {
+            "node": "Document Ingestion - Check extract ref expired",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document Ingestion - Check extract ref expired": {
+      "main": [
+        [
+          {
+            "node": "Document Ingestion - Build renew source ref",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Document Ingestion - Check extract ok",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document Ingestion - Build renew source ref": {
+      "main": [
+        [
+          {
+            "node": "Document Ingestion - Sign renew source ref",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document Ingestion - Sign renew source ref": {
+      "main": [
+        [
+          {
+            "node": "Document Ingestion - Send renew source ref",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document Ingestion - Send renew source ref": {
+      "main": [
+        [
+          {
+            "node": "Document Ingestion - Build extract retry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document Ingestion - Build extract retry": {
+      "main": [
+        [
+          {
+            "node": "Document Ingestion - Sign extract retry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document Ingestion - Sign extract retry": {
+      "main": [
+        [
+          {
+            "node": "Document Ingestion - Send extract retry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document Ingestion - Send extract retry": {
+      "main": [
+        [
+          {
+            "node": "Document Ingestion - Build chunk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document Ingestion - Check extract ok": {
+      "main": [
+        [
+          {
+            "node": "Document Ingestion - Build chunk",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Document Ingestion - Stop extract error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document Ingestion - Build chunk": {
+      "main": [
+        [
+          {
+            "node": "Document Ingestion - Sign chunk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document Ingestion - Sign chunk": {
+      "main": [
+        [
+          {
+            "node": "Document Ingestion - Send chunk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document Ingestion - Send chunk": {
+      "main": [
+        [
+          {
+            "node": "Document Ingestion - Build embed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document Ingestion - Build embed": {
+      "main": [
+        [
+          {
+            "node": "Document Ingestion - Sign embed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document Ingestion - Sign embed": {
+      "main": [
+        [
+          {
+            "node": "Document Ingestion - Send embed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document Ingestion - Send embed": {
+      "main": [
+        [
+          {
+            "node": "Document Ingestion - Build complete",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document Ingestion - Build complete": {
+      "main": [
+        [
+          {
+            "node": "Document Ingestion - Sign complete",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document Ingestion - Sign complete": {
+      "main": [
+        [
+          {
+            "node": "Document Ingestion - Send complete",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Orchestration - Signed dispatch": {
+      "main": [
+        [
+          {
+            "node": "Chat Orchestration - Validate dispatch policy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Orchestration - Validate dispatch policy": {
+      "main": [
+        [
+          {
+            "node": "Chat Orchestration - Build claim",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Chat Orchestration - Reject invalid dispatch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Orchestration - Build claim": {
+      "main": [
+        [
+          {
+            "node": "Chat Orchestration - Sign claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Orchestration - Sign claim": {
+      "main": [
+        [
+          {
+            "node": "Chat Orchestration - Call claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Orchestration - Call claim": {
+      "main": [
+        [
+          {
+            "node": "Chat Orchestration - Build retrieve",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Chat Orchestration - Build fail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Orchestration - Build retrieve": {
+      "main": [
+        [
+          {
+            "node": "Chat Orchestration - Sign retrieve",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Orchestration - Sign retrieve": {
+      "main": [
+        [
+          {
+            "node": "Chat Orchestration - Call retrieve",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Orchestration - Call retrieve": {
+      "main": [
+        [
+          {
+            "node": "Chat Orchestration - Check retrieve terminal",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Chat Orchestration - Build fail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Orchestration - Check retrieve terminal": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Chat Orchestration - Build generate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Orchestration - Build generate": {
+      "main": [
+        [
+          {
+            "node": "Chat Orchestration - Sign generate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Orchestration - Sign generate": {
+      "main": [
+        [
+          {
+            "node": "Chat Orchestration - Call generate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Orchestration - Call generate": {
+      "main": [
+        [
+          {
+            "node": "Chat Orchestration - Check generate terminal",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Chat Orchestration - Build fail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Orchestration - Check generate terminal": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Chat Orchestration - Build validate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Orchestration - Build validate": {
+      "main": [
+        [
+          {
+            "node": "Chat Orchestration - Sign validate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Orchestration - Sign validate": {
+      "main": [
+        [
+          {
+            "node": "Chat Orchestration - Call validate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Orchestration - Call validate": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Chat Orchestration - Build fail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Orchestration - Build fail": {
+      "main": [
+        [
+          {
+            "node": "Chat Orchestration - Sign fail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Orchestration - Sign fail": {
+      "main": [
+        [
+          {
+            "node": "Chat Orchestration - Call fail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveExecutionProgress": false,
+    "saveManualExecutions": false,
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "executionTimeout": 300
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
