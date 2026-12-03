@@ -45,8 +45,10 @@ describe("D2/ADR03 upload contracts, formats and signed storage boundary", () =>
   it("allows only strict matching PDF/DOCX metadata and the initial decimal20MB bound", () => {
     expect(uploadInput.safeParse(metadata()).success).toBe(true);
     expect(uploadInput.safeParse({ ...metadata(), sizeBytes: 20_000_000 }).success).toBe(true);
+    expect(uploadInput.safeParse({ ...metadata(), replacesDocumentId: randomUUID() }).success).toBe(true);
     for (const changes of [{ sizeBytes: 20_000_001 }, { sizeBytes: 0 }, { fileName: "../sop.pdf" }, { fileName: "sop.docx" },
-      { fileName: "sop\n.pdf" }, { mimeType: "application/octet-stream" }, { sha256: "A".repeat(64) }, { objectKey: "foreign" }]) {
+      { fileName: "sop\n.pdf" }, { mimeType: "application/octet-stream" }, { sha256: "A".repeat(64) }, { objectKey: "foreign" },
+      { replacesDocumentId: "not-a-uuid" }, { replacesDocumentId: "" }]) {
       expect(uploadInput.safeParse({ ...metadata(), ...changes }).success).toBe(false);
     }
   });

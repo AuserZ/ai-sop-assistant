@@ -80,6 +80,8 @@ describe("S06/ADR17 verification contracts, highlighting and safe error mapping"
     expect(verificationErrorMessage("FORBIDDEN")).toBe("Only Admins can verify SOPs.");
     expect(verificationErrorMessage("VERIFICATION_STALE_SNAPSHOT")).toContain("Refresh");
     expect(verificationErrorMessage("DOCUMENT_ALREADY_ACTIVE")).toContain("ACTIVE");
+    expect(verificationErrorMessage("DOCUMENT_SUPERSEDED")).toContain("cannot be reactivated");
+    expect(verificationErrorMessage("REPLACEMENT_ALREADY_PENDING")).toContain("awaiting verification");
     const unknown = verificationErrorMessage("RAW_SQL_SECRET_DETAIL");
     expect(unknown).not.toContain("RAW_SQL_SECRET_DETAIL");
   });

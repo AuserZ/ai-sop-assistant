@@ -2,9 +2,23 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, AlertTriangle, ArrowLeft, CheckCircle2, Loader2, RefreshCw } from "lucide-react";
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Download,
+  ExternalLink,
+  History,
+  Loader2,
+  RefreshCw,
+  UploadCloud,
+} from "lucide-react";
 import { z } from "zod";
 import { accountSchema, buttonClassName, inputClassName, type Account } from "@/components/auth/client";
+import { DocumentRequestError, requestDocumentSource } from "@/components/documents/client";
 import { AppShell } from "@/components/layout/app-shell";
 import { BrandMark, buttonClass, StatusBadge, textLinkClassName } from "@/components/ui/primitives";
 import {
@@ -18,6 +32,7 @@ import {
   VerificationRequestError,
 } from "./client";
 import { PdfPreview } from "./pdf-preview";
+import { UpdateVersionModal } from "./update-version-modal";
 
 type AccessState =
   | { kind: "loading" }
@@ -55,6 +70,22 @@ function HighlightedText({ text, query }: { text: string; query: string }) {
   );
 }
 
+function formatReadableDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso.slice(0, 10);
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(date);
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes >= 1_000_000) return `${(bytes / 1_000_000).toFixed(1)} MB`;
+  if (bytes >= 1_000) return `${(bytes / 1_000).toFixed(1)} KB`;
+  return `${bytes} B`;
+}
+
 export function ReviewWorkspace({ documentId }: { documentId: string }) {
   const [access, setAccess] = useState<AccessState>({ kind: "loading" });
   const [review, setReview] = useState<DocumentReviewDto | null>(null);
@@ -68,7 +99,11 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
   const [explicitConfirmation, setExplicitConfirmation] = useState(false);
   const [notes, setNotes] = useState("");
   const [refreshTick, setRefreshTick] = useState(0);
+  const [versionMenuOpen, setVersionMenuOpen] = useState(false);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [sourceBusyId, setSourceBusyId] = useState<string | null>(null);
   const activeAction = useRef<AbortController | null>(null);
+  const sourceAction = useRef<AbortController | null>(null);
 
   const loadReview = useCallback(
     async (signal: AbortSignal) => {
@@ -115,8 +150,28 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
     return () => {
       controller.abort();
       activeAction.current?.abort();
+      sourceAction.current?.abort();
     };
   }, [loadReview, refreshTick]);
+
+  useEffect(() => {
+    if (!versionMenuOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setVersionMenuOpen(false);
+    };
+    const onMouseDown = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target?.closest("[data-verify-version-menu]")) {
+        setVersionMenuOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("mousedown", onMouseDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("mousedown", onMouseDown);
+    };
+  }, [versionMenuOpen]);
 
   const currentStatus = review?.document.status;
   useEffect(() => {
@@ -243,6 +298,82 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
       );
     });
   }
+
+  const handleVersionSourceAccess = useCallback(
+    async (version: { id: string; title: string; versionNumber: number }, disposition: "inline" | "attachment") => {
+      sourceAction.current?.abort();
+      const controller = new AbortController();
+      sourceAction.current = controller;
+      setSourceBusyId(version.id);
+      setVersionMenuOpen(false);
+      setActionError(null);
+      const previewWindow =
+        disposition === "inline" && typeof window !== "undefined" ? window.open("", "_blank") : null;
+      if (previewWindow) previewWindow.opener = null;
+
+      try {
+        const authorized = await requestDocumentSource(
+          version.id,
+          { disposition },
+          controller.signal,
+        );
+        if (controller.signal.aborted) {
+          previewWindow?.close();
+          return;
+        }
+        const contentResponse = await fetch(authorized.source.url, {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!contentResponse.ok) {
+          throw new DocumentRequestError("SOURCE_OBJECT_MISSING");
+        }
+        const blob = await contentResponse.blob();
+        if (controller.signal.aborted) {
+          previewWindow?.close();
+          return;
+        }
+
+        if (disposition === "inline" && authorized.source.mimeType === "application/pdf") {
+          if (previewWindow && !previewWindow.closed) {
+            previewWindow.location.replace(authorized.source.url);
+          } else {
+            window.open(authorized.source.url, "_blank", "noopener,noreferrer");
+          }
+        } else {
+          previewWindow?.close();
+          const objectUrl = URL.createObjectURL(blob);
+          const anchor = document.createElement("a");
+          anchor.href = objectUrl;
+          anchor.download = authorized.source.fileName;
+          anchor.rel = "noopener noreferrer";
+          anchor.style.display = "none";
+          document.body.appendChild(anchor);
+          anchor.click();
+          anchor.remove();
+          window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+        }
+        setActionNotice(
+          `${disposition === "inline" ? "Opened" : "Downloaded"} v${version.versionNumber} (${authorized.source.fileName}).`,
+        );
+      } catch (failure) {
+        previewWindow?.close();
+        if (controller.signal.aborted) return;
+        setActionError(
+          failure instanceof DocumentRequestError
+            ? failure.message
+            : "Original SOP access is temporarily unavailable. Try again.",
+        );
+      } finally {
+        if (sourceAction.current === controller && !controller.signal.aborted) {
+          setSourceBusyId(null);
+        }
+      }
+    },
+    [],
+  );
 
   function handleReprocess() {
     if (!review) return;
@@ -372,7 +503,9 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
     );
   }
 
-  const { document: doc, pages, chunks, verificationHistory } = review;
+  const { document: doc, pages, chunks, verificationHistory, versions, pendingReplacement } = review;
+  const previousVersions = versions.filter((entry) => entry.status === "SUPERSEDED");
+  const activeVersion = versions.find((entry) => entry.status === "ACTIVE") ?? null;
   const activePageRecord =
     filteredPages.find((page) => page.pageIndex === selectedPage) ?? filteredPages[0] ?? null;
 
@@ -391,34 +524,216 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
           </Link>
         </div>
 
-        <header className="min-w-0 space-y-2 rounded-[var(--radius-lg)] border border-[#e2e8f0] bg-white p-4 shadow-[var(--shadow-surface)] sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h1 className="min-w-0 break-words text-xl font-semibold text-[#0f172a] sm:text-2xl">
-              {doc.title}
-            </h1>
-            <StatusBadge label={doc.status} testId="document-status-badge" />
-          </div>
-          <p className="break-all font-mono text-xs text-[#475569]">{doc.fileName}</p>
-          <dl className="tabular-nums flex flex-wrap gap-x-6 gap-y-1 text-xs text-[#475569]">
-            <div>
-              <dt className="inline font-medium text-[#0f172a]">SHA-256: </dt>
-              <dd className="inline font-mono">{doc.sha256.slice(0, 16)}…</dd>
+        <header className="min-w-0 rounded-[var(--radius-lg)] border border-[#e2e8f0] bg-white p-4 shadow-[var(--shadow-surface)] sm:p-5">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+            <div className="min-w-0 space-y-2">
+              <h1 className="min-w-0 break-words text-xl font-semibold text-[#0f172a] sm:text-2xl">
+                {doc.title}
+              </h1>
+              <p className="break-all font-mono text-xs text-[#475569]">{doc.fileName}</p>
+              <dl className="tabular-nums flex flex-wrap gap-x-6 gap-y-1 text-xs text-[#475569]">
+                <div>
+                  <dt className="inline font-medium text-[#0f172a]">SHA-256: </dt>
+                  <dd className="inline font-mono">{doc.sha256.slice(0, 16)}…</dd>
+                </div>
+                {doc.processedPipelineVersion && (
+                  <div>
+                    <dt className="inline font-medium text-[#0f172a]">Pipeline: </dt>
+                    <dd className="inline font-mono">{doc.processedPipelineVersion}</dd>
+                  </div>
+                )}
+                {doc.verifiedAt && (
+                  <div>
+                    <dt className="inline font-medium text-[#0f172a]">Reviewed: </dt>
+                    <dd className="inline">
+                      {doc.verifiedByName ?? "Admin"} ({new Date(doc.verifiedAt).toLocaleString()})
+                    </dd>
+                  </div>
+                )}
+              </dl>
             </div>
-            {doc.processedPipelineVersion && (
-              <div>
-                <dt className="inline font-medium text-[#0f172a]">Pipeline: </dt>
-                <dd className="inline font-mono">{doc.processedPipelineVersion}</dd>
+
+            <div className="flex flex-col items-start gap-2.5 lg:items-end">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  data-testid="document-version-badge"
+                  className="tabular-nums inline-flex border border-[#cbd5e1] bg-[#f8fafc] px-2 py-0.5 font-mono text-xs font-semibold text-[#0f172a]"
+                >
+                  v{doc.versionNumber}
+                </span>
+                <StatusBadge label={doc.status} testId="document-status-badge" />
               </div>
-            )}
-            {doc.verifiedAt && (
-              <div>
-                <dt className="inline font-medium text-[#0f172a]">Reviewed: </dt>
-                <dd className="inline">
-                  {doc.verifiedByName ?? "Admin"} ({new Date(doc.verifiedAt).toLocaleString()})
-                </dd>
+
+              <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+                <div className="relative inline-block max-w-full" data-verify-version-menu>
+                  <button
+                    type="button"
+                    data-testid="verify-version-dropdown-trigger"
+                    aria-label={`Version history for ${doc.title}`}
+                    aria-expanded={versionMenuOpen}
+                    aria-haspopup="true"
+                    onClick={() => setVersionMenuOpen((open) => !open)}
+                    className={`cp-control inline-flex min-h-11 cursor-pointer items-center gap-1.5 border px-3 py-1.5 text-xs font-semibold ${
+                      versionMenuOpen
+                        ? "border-border bg-[#fef9e7] text-foreground"
+                        : "border-hairline bg-background text-foreground hover:border-border hover:bg-muted"
+                    }`}
+                  >
+                    <History className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                    <span className="tabular-nums">
+                      {previousVersions.length === 0
+                        ? `Version v${doc.versionNumber}`
+                        : previousVersions.length === 1
+                          ? `v${doc.versionNumber} · 1 previous`
+                          : `v${doc.versionNumber} · ${previousVersions.length} previous`}
+                    </span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 shrink-0 transition-transform ${
+                        versionMenuOpen ? "rotate-180" : ""
+                      }`}
+                      strokeWidth={2}
+                      aria-hidden="true"
+                    />
+                  </button>
+
+                  {versionMenuOpen && (
+                    <div
+                      role="region"
+                      data-testid="verify-version-dropdown-menu"
+                      aria-label={`Version history of ${doc.title}`}
+                      className="absolute left-0 z-30 mt-1 w-[min(22rem,calc(100vw-3rem))] border border-border bg-card shadow-vermilion-sm lg:right-0 lg:left-auto"
+                    >
+                      <div className="border-b border-hairline bg-muted px-3 py-2">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-foreground">
+                          Version history
+                        </p>
+                        <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+                          {activeVersion
+                            ? `Only the latest version (v${activeVersion.versionNumber}) is active for AI answers. Previous versions are read-only and cannot be reactivated.`
+                            : "No version of this SOP is currently active. Previous versions are read-only and cannot be reactivated."}
+                        </p>
+                      </div>
+                      {versions.length === 0 ? (
+                        <p className="px-3 py-3 text-xs text-muted-foreground">
+                          No previous verified versions yet.
+                        </p>
+                      ) : (
+                        <ul className="max-h-72 divide-y divide-hairline overflow-y-auto">
+                          {versions.map((entry) => {
+                            const isCurrentPage = entry.id === doc.id;
+                            const isActive = entry.status === "ACTIVE";
+                            return (
+                              <li
+                                key={entry.id}
+                                data-testid={
+                                  isActive
+                                    ? `verify-version-current-${entry.id}`
+                                    : `verify-version-item-${entry.id}`
+                                }
+                                className={`px-3 py-2.5 ${isActive ? "bg-[#ecfdf5]/60" : ""}`}
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                  <span
+                                    className={`tabular-nums font-mono text-xs font-bold ${
+                                      isActive ? "text-[#065f46]" : "text-foreground"
+                                    }`}
+                                  >
+                                    v{entry.versionNumber}
+                                    {isActive ? " · Latest" : ""}
+                                    {isCurrentPage ? " (viewing)" : ""}
+                                  </span>
+                                  <StatusBadge
+                                    label={entry.status}
+                                    tone={isActive ? "active" : "neutral"}
+                                  />
+                                </div>
+                                <p className="mt-1 break-all font-mono text-[11px] text-foreground">
+                                  {entry.fileName} · {formatFileSize(entry.sizeBytes)}
+                                </p>
+                                <p className="tabular-nums mt-0.5 text-[11px] text-muted-foreground">
+                                  {entry.supersededAt
+                                    ? `Replaced ${formatReadableDate(entry.supersededAt)}`
+                                    : `Uploaded ${formatReadableDate(entry.uploadedAt)}`}{" "}
+                                  · by {entry.uploaderName}
+                                </p>
+                                <div className="mt-2 flex flex-wrap gap-2">
+                                  {!isCurrentPage && (
+                                    <Link
+                                      href={`/documents/${entry.id}/verify`}
+                                      onClick={() => setVersionMenuOpen(false)}
+                                      className={buttonClass("secondary", "compact")}
+                                    >
+                                      <span>Inspect v{entry.versionNumber}</span>
+                                    </Link>
+                                  )}
+                                  <button
+                                    type="button"
+                                    disabled={sourceBusyId === entry.id}
+                                    aria-label={`Open v${entry.versionNumber} of ${entry.title}`}
+                                    onClick={() => void handleVersionSourceAccess(entry, "inline")}
+                                    className={buttonClass("secondary", "compact")}
+                                  >
+                                    <ExternalLink className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                                    <span>Open</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={sourceBusyId === entry.id}
+                                    aria-label={`Download v${entry.versionNumber} of ${entry.title}`}
+                                    onClick={() => void handleVersionSourceAccess(entry, "attachment")}
+                                    className={buttonClass("secondary", "compact")}
+                                  >
+                                    <Download className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                                    <span>Download</span>
+                                  </button>
+                                </div>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {doc.status === "ACTIVE" && !pendingReplacement && (
+                  <button
+                    type="button"
+                    data-testid="update-new-version-button"
+                    disabled={busy}
+                    onClick={() => {
+                      setVersionMenuOpen(false);
+                      setUpdateModalOpen(true);
+                    }}
+                    className={buttonClass("primary", "sm")}
+                  >
+                    <UploadCloud className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                    <span>Update New Version</span>
+                  </button>
+                )}
+
+                {doc.status === "ACTIVE" && pendingReplacement && (
+                  pendingReplacement.status === "PENDING_VERIFICATION" ? (
+                    <Link
+                      href={`/documents/${pendingReplacement.id}/verify`}
+                      data-testid="verify-pending-replacement"
+                      className="inline-flex min-h-11 items-center gap-1.5 border border-[#fde68a] bg-[#fffbeb] px-3 py-2 text-xs font-semibold text-[#92400e] hover:underline"
+                    >
+                      <span>v{pendingReplacement.versionNumber} ready for review</span>
+                      <ChevronRight className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
+                    </Link>
+                  ) : (
+                    <span
+                      data-testid="verify-pending-replacement"
+                      className="inline-flex min-h-11 items-center border border-[#bfdbfe] bg-[#eff6ff] px-3 py-2 text-xs font-semibold text-[#1e40af]"
+                    >
+                      v{pendingReplacement.versionNumber} processing...
+                    </span>
+                  )
+                )}
               </div>
-            )}
-          </dl>
+            </div>
+          </div>
         </header>
 
         {actionNotice && (
@@ -647,6 +962,14 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
             <div className="space-y-4 border-t border-[#e2e8f0] pt-4" aria-label="Verification decision">
               {doc.status === "PENDING_VERIFICATION" && (
                 <>
+                  {doc.replacesDocumentId && (
+                    <p
+                      data-testid="replacement-activation-notice"
+                      className="rounded-[var(--radius-md)] border border-[#fde68a] bg-[#fffbeb] p-3 text-sm text-[#92400e]"
+                    >
+                      Version {doc.versionNumber} update: Approving will activate v{doc.versionNumber} and automatically retire the previous active version. Previous versions remain read-only and cannot be reactivated.
+                    </p>
+                  )}
                   <div className="flex items-start gap-2.5">
                     <input
                       id="explicit-confirmation"
@@ -722,7 +1045,16 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
 
               {doc.status === "ACTIVE" && (
                 <p className="rounded-[var(--radius-md)] border border-[#a7f3d0] bg-[#ecfdf5] p-3 text-sm text-[#065f46]">
-                  This SOP is verified and ACTIVE for retrieval. ACTIVE originals cannot be mutated in place.
+                  This SOP (v{doc.versionNumber}) is verified and ACTIVE for retrieval. ACTIVE originals cannot be mutated in place; click Update New Version above to upload a revision.
+                </p>
+              )}
+
+              {doc.status === "SUPERSEDED" && (
+                <p
+                  data-testid="superseded-readonly-notice"
+                  className="rounded-[var(--radius-md)] border border-[#cbd5e1] bg-[#f8fafc] p-3 text-sm text-[#475569]"
+                >
+                  This SOP version (v{doc.versionNumber}) has been superseded by a newer verified version. It is read-only, excluded from retrieval, and cannot be reactivated.
                 </p>
               )}
 
@@ -766,6 +1098,23 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
           </section>
         </div>
       </div>
+
+      {updateModalOpen && (
+        <UpdateVersionModal
+          target={{
+            id: doc.id,
+            title: doc.title,
+            versionNumber: doc.versionNumber,
+          }}
+          onClose={() => {
+            setUpdateModalOpen(false);
+            setRefreshTick((tick) => tick + 1);
+          }}
+          onUploaded={() => {
+            setRefreshTick((tick) => tick + 1);
+          }}
+        />
+      )}
     </AppShell>
   );
 }

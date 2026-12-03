@@ -24,6 +24,7 @@ export const documentLifecycleStatuses = [
   "PROCESSING",
   "PENDING_VERIFICATION",
   "ACTIVE",
+  "SUPERSEDED",
   "REJECTED",
   "FAILED",
   "DELETED",
@@ -63,10 +64,12 @@ export const uploadInput = z.object({
   mimeType: z.enum(documentMimeTypes),
   sizeBytes: z.number().int().positive().max(documentBounds.maximumFileBytes),
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  replacesDocumentId: z.uuid().optional(),
 }).strict().refine((value) => value.fileName.toLowerCase().endsWith(value.mimeType === "application/pdf" ? ".pdf" : ".docx"));
 export const emptyDocumentBody = z.object({}).strict();
 export const documentIdInput = z.uuid();
 export type UploadInput = z.infer<typeof uploadInput>;
+export type DocumentMimeType = typeof documentMimeTypes[number];
 export type DocumentLifecycleStatus = typeof documentLifecycleStatuses[number];
 export type DocumentCleanupState = typeof documentCleanupStates[number];
 export type DocumentJobState = typeof documentJobStates[number];
@@ -128,6 +131,9 @@ export type DocumentProcessingSummary = {
 };
 export type DocumentUploadDto = {
   id: string;
+  versionGroupId: string | null;
+  versionNumber: number | null;
+  replacesDocumentId: string | null;
   title: string;
   fileName: string;
   mimeType: typeof documentMimeTypes[number];
@@ -273,8 +279,32 @@ export type DocumentLibraryDiagnosticsDto = {
   cleanup: DocumentCleanupDto | null;
 };
 
+export type DocumentVersionHistoryItemDto = {
+  id: string;
+  versionNumber: number;
+  title: string;
+  fileName: string;
+  mimeType: typeof documentMimeTypes[number];
+  fileType: "PDF" | "DOCX";
+  sizeBytes: number;
+  uploaderName: string;
+  uploadedAt: string;
+  verifiedAt: string | null;
+  supersededAt: string;
+  status: "SUPERSEDED";
+};
+
+export type DocumentPendingReplacementDto = {
+  id: string;
+  versionNumber: number;
+  status: "UPLOADED" | "PROCESSING" | "PENDING_VERIFICATION";
+};
+
 export type DocumentLibraryItemDto = {
   id: string;
+  versionGroupId: string;
+  versionNumber: number;
+  replacesDocumentId: string | null;
   title: string;
   fileName: string;
   mimeType: typeof documentMimeTypes[number];
@@ -286,6 +316,8 @@ export type DocumentLibraryItemDto = {
   deletedAt: string | null;
   status: DocumentLifecycleStatus;
   diagnostics: DocumentLibraryDiagnosticsDto | null;
+  pendingReplacement: DocumentPendingReplacementDto | null;
+  previousVersions: DocumentVersionHistoryItemDto[];
 };
 
 export type DocumentLibraryResponse = {

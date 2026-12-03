@@ -1,5 +1,9 @@
 import { z } from "zod";
-import type { DocumentLifecycleStatus } from "../documents/contracts";
+import type {
+  DocumentLifecycleStatus,
+  DocumentMimeType,
+  DocumentPendingReplacementDto,
+} from "../documents/contracts";
 import type { VerificationIssueSummary } from "../db/schema";
 
 const controlCharacterPattern = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
@@ -97,6 +101,11 @@ export type VerificationRecordDto = {
 
 export type ReviewDocumentDto = {
   id: string;
+  versionGroupId: string;
+  versionNumber: number;
+  replacesDocumentId: string | null;
+  supersededByDocumentId: string | null;
+  supersededAt: string | null;
   title: string;
   fileName: string;
   mimeType: string;
@@ -121,12 +130,29 @@ export type ReviewDocumentDto = {
   updatedAt: string;
 };
 
+export type ReviewVersionItemDto = {
+  id: string;
+  versionNumber: number;
+  title: string;
+  fileName: string;
+  mimeType: DocumentMimeType;
+  fileType: "PDF" | "DOCX";
+  sizeBytes: number;
+  uploaderName: string;
+  uploadedAt: string;
+  verifiedAt: string | null;
+  supersededAt: string | null;
+  status: "ACTIVE" | "SUPERSEDED";
+};
+
 export type DocumentReviewDto = {
   document: ReviewDocumentDto;
   pages: ReviewPageDto[];
   chunks: ReviewChunkDto[];
   issues: ReviewIssueDto[];
   verificationHistory: VerificationRecordDto[];
+  versions: ReviewVersionItemDto[];
+  pendingReplacement: DocumentPendingReplacementDto | null;
 };
 
 export type VerificationMutationResponse = DocumentReviewDto & {

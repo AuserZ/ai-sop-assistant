@@ -252,10 +252,35 @@ describe("S07/D1/D5 SOP library contracts, ILIKE escaping, cursor encoding and s
     expect(unicode).toMatch(/^inline; filename="SOP _ ________ 75_C\.docx"; filename\*=UTF-8''/);
   });
 
-  it("maps source link error codes to safe user-facing messages", () => {
+  it("maps source link and versioning error codes to safe user-facing messages", () => {
     expect(new DocumentRequestError("SOURCE_LINK_INVALID").message).toContain("invalid");
     expect(new DocumentRequestError("SOURCE_LINK_EXPIRED").message).toContain("expired");
     expect(new DocumentRequestError("SOURCE_OBJECT_MISSING").message).toContain("unavailable");
+    expect(new DocumentRequestError("DOCUMENT_SUPERSEDED").message).toContain("cannot be reactivated");
+    expect(new DocumentRequestError("DOCUMENT_NOT_ACTIVE_FOR_REPLACEMENT").message).toContain("active SOP");
+    expect(new DocumentRequestError("REPLACEMENT_ALREADY_PENDING").message).toContain("awaiting verification");
+  });
+
+  it("allows signing and verifying short-lived source tokens for SUPERSEDED previous versions", () => {
+    const documentId = randomUUID();
+    const nowSeconds = 1_795_000_000;
+    const { token, claims } = signDocumentSourceToken(
+      {
+        documentId,
+        accountId: "user-staff-1",
+        role: "STAFF",
+        statusAtIssue: "SUPERSEDED",
+        sha256,
+        disposition: "attachment",
+        page: null,
+        section: null,
+      },
+      { nowSeconds, signingKey },
+    );
+    expect(claims.statusAtIssue).toBe("SUPERSEDED");
+    expect(
+      verifyDocumentSourceToken(token, documentId, { nowSeconds: nowSeconds + 15, signingKey }),
+    ).toEqual(claims);
   });
 });
 

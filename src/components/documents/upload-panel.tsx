@@ -280,7 +280,7 @@ export function UploadPanel() {
     setFile(null);
     setError(null);
     setFileError(null);
-    reset();
+    reset({ title: "" });
     setUploadReference();
   }
 
@@ -357,8 +357,13 @@ export function UploadPanel() {
 
   function acceptedStatusMessage(saved: DocumentUploadDto) {
     if (saved.status === "PROCESSING") return "Processing SOP document...";
-    if (saved.status === "PENDING_VERIFICATION") return "Extracted and ready for Admin verification.";
+    if (saved.status === "PENDING_VERIFICATION") {
+      return saved.replacesDocumentId
+        ? "New version extracted and ready for Admin verification. The current version remains active until you approve."
+        : "Extracted and ready for Admin verification.";
+    }
     if (saved.status === "ACTIVE") return "Verified and active for retrieval.";
+    if (saved.status === "SUPERSEDED") return "This SOP version has been superseded by a newer verified version.";
     if (saved.status === "REJECTED") return "Extraction rejected during Admin verification.";
     if (saved.status === "DELETED") return "This SOP document has been deleted.";
     if (saved.status === "FAILED") return processingFailureMessage(saved);
@@ -386,6 +391,13 @@ export function UploadPanel() {
           refreshSignal={libraryRefresh}
           onCountChange={setDocumentCount}
           onOpenUploadModal={() => {
+            if (!busy) {
+              attempt.current = null;
+              setDocument(null);
+              setFile(null);
+              reset({ title: "" });
+              setUploadReference();
+            }
             setError(null);
             setFileError(null);
             setModalOpen(true);
@@ -436,6 +448,11 @@ export function UploadPanel() {
                   <div className="flex flex-wrap items-center gap-2">
                     <CheckCircle2 className="h-4 w-4 shrink-0 text-[#065f46]" strokeWidth={2} aria-hidden="true" />
                     <p className="break-words text-sm font-bold text-foreground">{document.title}</p>
+                    {document.versionNumber && (
+                      <span className="tabular-nums border border-hairline bg-card px-1.5 py-0.5 font-mono text-[11px] font-semibold text-foreground">
+                        v{document.versionNumber}
+                      </span>
+                    )}
                     {document.status && <StatusBadge label={document.status} />}
                   </div>
                   <p className="break-all font-mono text-xs text-muted-foreground">{document.fileName}</p>

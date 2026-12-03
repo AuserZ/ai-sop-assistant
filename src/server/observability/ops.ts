@@ -60,6 +60,7 @@ const defaultDocumentStatusCounts = (): Record<string, number> => ({
   PROCESSING: 0,
   PENDING_VERIFICATION: 0,
   ACTIVE: 0,
+  SUPERSEDED: 0,
   REJECTED: 0,
   FAILED: 0,
   DELETED: 0,

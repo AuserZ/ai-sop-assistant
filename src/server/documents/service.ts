@@ -39,8 +39,10 @@ import {
   type DocumentLibraryDiagnosticsDto,
   type DocumentLibraryItemDto,
   type DocumentLibraryResponse,
+  type DocumentPendingReplacementDto,
   type DocumentSourceAuthorizationResponse,
   type DocumentUploadDto,
+  type DocumentVersionHistoryItemDto,
   type EligibleActiveChunkDto,
 } from "./contracts";
 import { validateDocumentObject } from "./format";
@@ -65,6 +67,9 @@ async function documentDto(transaction: Transaction, intent: UploadIntent, expir
   const [doc] = accepted
     ? await transaction
         .select({
+          versionGroupId: sopDocuments.versionGroupId,
+          versionNumber: sopDocuments.versionNumber,
+          replacesDocumentId: sopDocuments.replacesDocumentId,
           status: sopDocuments.status,
           previewKey: sopDocuments.previewKey,
           processingErrorCode: sopDocuments.processingErrorCode,
@@ -129,6 +134,9 @@ async function documentDto(transaction: Transaction, intent: UploadIntent, expir
   const uploadStatus = accepted ? "ACCEPTED" : expired ? "EXPIRED" : intent.state === "FINALIZING" && !leaseActive ? "FAILED" : intent.state;
   return {
     id: intent.id,
+    versionGroupId: accepted && doc ? doc.versionGroupId : null,
+    versionNumber: accepted && doc ? doc.versionNumber : null,
+    replacesDocumentId: accepted && doc ? doc.replacesDocumentId : (intent.replacesDocumentId ?? null),
     title: intent.title,
     fileName: intent.fileName,
     mimeType: intent.mimeType,
@@ -179,15 +187,57 @@ export async function initializeDocumentUpload(account: CurrentAccount, input: u
     const reservedBytes = metadata.sizeBytes * 2;
     const [capacity] = await transaction.select({ fits: sql<boolean>`coalesce(sum(${documentUploadIntents.reservedBytes}), 0) + ${reservedBytes} <= ${quotaBytes}` }).from(documentUploadIntents);
     if (!capacity.fits) throw new AuthFailure("UPLOAD_QUOTA_EXCEEDED", 409);
+    const replacesDocumentId = metadata.replacesDocumentId ?? null;
+    if (replacesDocumentId) {
+      const [targetRef] = await transaction
+        .select({
+          id: sopDocuments.id,
+          versionGroupId: sopDocuments.versionGroupId,
+        })
+        .from(sopDocuments)
+        .where(eq(sopDocuments.id, replacesDocumentId));
+      if (!targetRef) throw new AuthFailure("NOT_FOUND", 404);
+      const groupRows = await transaction
+        .select({
+          id: sopDocuments.id,
+          status: sopDocuments.status,
+        })
+        .from(sopDocuments)
+        .where(eq(sopDocuments.versionGroupId, targetRef.versionGroupId))
+        .orderBy(asc(sopDocuments.id))
+        .for("update");
+      const target = groupRows.find((row) => row.id === replacesDocumentId);
+      if (!target) throw new AuthFailure("NOT_FOUND", 404);
+      if (target.status !== "ACTIVE") {
+        throw new AuthFailure("DOCUMENT_NOT_ACTIVE_FOR_REPLACEMENT", 409);
+      }
+      if (
+        groupRows.some(
+          (row) =>
+            row.status === "UPLOADED" ||
+            row.status === "PROCESSING" ||
+            row.status === "PENDING_VERIFICATION",
+        )
+      ) {
+        throw new AuthFailure("REPLACEMENT_ALREADY_PENDING", 409);
+      }
+    }
     const id = randomUUID();
     const [intent] = await transaction.insert(documentUploadIntents).values({
-      ...metadata, id, ownerId: account.id, inputHash, reservedBytes,
+      requestKey: metadata.requestKey,
+      title: metadata.title,
+      fileName: metadata.fileName,
+      mimeType: metadata.mimeType,
+      sizeBytes: metadata.sizeBytes,
+      sha256: metadata.sha256,
+      replacesDocumentId,
+      id, ownerId: account.id, inputHash, reservedBytes,
       stagingKey: `staging/${id}/${randomUUID()}`, finalKey: `originals/${id}/${randomUUID()}`,
       uploadExpiresAt: sql`clock_timestamp() + ${documentBounds.uploadSeconds} * interval '1 second'`,
       expiresAt: sql`clock_timestamp() + ${documentBounds.intentSeconds} * interval '1 second'`,
     }).returning();
     await transaction.insert(auditEvents).values({ actorId: account.id, action: "document.upload_initialized", targetId: id,
-      outcome: "reserved", metadata: { sizeBytes: metadata.sizeBytes } });
+      outcome: "reserved", metadata: { sizeBytes: metadata.sizeBytes, replacesDocumentId } });
     return { intent, document: await documentDto(transaction, intent), created: true };
   });
   const canUpload = result.document.uploadStatus !== "ACCEPTED" && result.document.uploadStatus !== "EXPIRED" &&
@@ -228,6 +278,24 @@ export async function finalizeDocumentUpload(account: CurrentAccount, id: string
     const claim = await database.transaction(async (transaction) => {
       const owned = await ownedIntent(transaction, account, id);
       if (owned.intent.state === "ACCEPTED") {
+        const [docRef] = await transaction
+          .select({ id: sopDocuments.id, versionGroupId: sopDocuments.versionGroupId })
+          .from(sopDocuments)
+          .where(eq(sopDocuments.id, id));
+        const groupRows = docRef
+          ? await transaction
+              .select({
+                id: sopDocuments.id,
+                status: sopDocuments.status,
+                versionGroupId: sopDocuments.versionGroupId,
+                versionNumber: sopDocuments.versionNumber,
+              })
+              .from(sopDocuments)
+              .where(eq(sopDocuments.versionGroupId, docRef.versionGroupId))
+              .orderBy(asc(sopDocuments.id))
+              .for("update")
+          : [];
+        const doc = groupRows.find((row) => row.id === id);
         const [job] = await transaction
           .select()
           .from(workflowJobs)
@@ -240,13 +308,29 @@ export async function finalizeDocumentUpload(account: CurrentAccount, id: string
             ),
           )
           .for("update");
-        const [doc] = await transaction
-          .select({ status: sopDocuments.status })
-          .from(sopDocuments)
-          .where(eq(sopDocuments.id, id))
-          .for("update");
         if (doc?.status === "DELETED") throw new AuthFailure("DOCUMENT_DELETED", 409);
+        if (doc?.status === "SUPERSEDED") throw new AuthFailure("DOCUMENT_SUPERSEDED", 409);
         if (doc && doc.status !== "ACTIVE" && job && (job.state === "FAILED" || job.state === "WAITING_FOR_PIPELINE")) {
+          if (
+            groupRows.some(
+              (row) =>
+                row.id !== id &&
+                (row.status === "UPLOADED" ||
+                  row.status === "PROCESSING" ||
+                  row.status === "PENDING_VERIFICATION"),
+            )
+          ) {
+            throw new AuthFailure("REPLACEMENT_ALREADY_PENDING", 409);
+          }
+          if (
+            groupRows.some(
+              (row) =>
+                row.versionNumber > doc.versionNumber &&
+                (row.status === "ACTIVE" || row.status === "SUPERSEDED"),
+            )
+          ) {
+            throw new AuthFailure("VERIFICATION_STALE_SNAPSHOT", 409);
+          }
           await transaction.delete(sopChunks).where(eq(sopChunks.jobId, job.id));
           await transaction.delete(sopExtractionPages).where(eq(sopExtractionPages.jobId, job.id));
           await transaction.delete(sopVerificationIssues).where(eq(sopVerificationIssues.jobId, job.id));
@@ -320,8 +404,62 @@ export async function finalizeDocumentUpload(account: CurrentAccount, id: string
         eq(documentUploadIntents.state, "FINALIZING"),
       )).for("update");
       if (!live) throw new AuthFailure("UPLOAD_STALE_FINALIZER", 409);
-      await transaction.insert(sopDocuments).values({ id, title: live.title, fileName: live.fileName, mimeType: live.mimeType,
-        sizeBytes: live.sizeBytes, sha256: live.sha256, originalKey: live.finalKey, uploadedBy: live.ownerId });
+      let versionGroupId = id;
+      let versionNumber = 1;
+      const replacesDocumentId = live.replacesDocumentId ?? null;
+      if (replacesDocumentId) {
+        const [targetRef] = await transaction
+          .select({
+            id: sopDocuments.id,
+            versionGroupId: sopDocuments.versionGroupId,
+          })
+          .from(sopDocuments)
+          .where(eq(sopDocuments.id, replacesDocumentId));
+        if (!targetRef) throw new AuthFailure("NOT_FOUND", 404);
+        const groupRows = await transaction
+          .select({
+            id: sopDocuments.id,
+            status: sopDocuments.status,
+            versionNumber: sopDocuments.versionNumber,
+          })
+          .from(sopDocuments)
+          .where(eq(sopDocuments.versionGroupId, targetRef.versionGroupId))
+          .orderBy(asc(sopDocuments.id))
+          .for("update");
+        const target = groupRows.find((row) => row.id === replacesDocumentId);
+        if (!target) throw new AuthFailure("NOT_FOUND", 404);
+        if (target.status !== "ACTIVE") {
+          throw new AuthFailure("DOCUMENT_NOT_ACTIVE_FOR_REPLACEMENT", 409);
+        }
+        const hasInFlight = groupRows.some(
+          (row) =>
+            row.status === "UPLOADED" ||
+            row.status === "PROCESSING" ||
+            row.status === "PENDING_VERIFICATION",
+        );
+        if (hasInFlight) {
+          throw new AuthFailure("REPLACEMENT_ALREADY_PENDING", 409);
+        }
+        const maxVersion = groupRows.reduce(
+          (highest, row) => Math.max(highest, row.versionNumber),
+          0,
+        );
+        versionGroupId = targetRef.versionGroupId;
+        versionNumber = maxVersion + 1;
+      }
+      await transaction.insert(sopDocuments).values({
+        id,
+        versionGroupId,
+        versionNumber,
+        replacesDocumentId,
+        title: live.title,
+        fileName: live.fileName,
+        mimeType: live.mimeType,
+        sizeBytes: live.sizeBytes,
+        sha256: live.sha256,
+        originalKey: live.finalKey,
+        uploadedBy: live.ownerId,
+      });
       const [createdJob] = await transaction.insert(workflowJobs).values({
         ownerId: live.ownerId,
         requestKey: live.requestKey,
@@ -343,13 +481,21 @@ export async function finalizeDocumentUpload(account: CurrentAccount, id: string
       const [accepted] = await transaction.update(documentUploadIntents).set({ state: "ACCEPTED", failureCode: null,
         finalizeLeaseToken: null, finalizeLeaseUntil: null }).where(and(eq(documentUploadIntents.id, id), eq(documentUploadIntents.finalizeLeaseToken, fence!))).returning();
       await transaction.insert(auditEvents).values({ actorId: account.id, action: "document.upload_accepted", targetId: id,
-        outcome: "uploaded", metadata: { sizeBytes: live.sizeBytes, jobId: createdJob.id } });
+        outcome: "uploaded", metadata: { sizeBytes: live.sizeBytes, jobId: createdJob.id, versionGroupId, versionNumber, replacesDocumentId } });
       return { document: await documentDto(transaction, accepted), created: true };
     });
   } catch (error) {
     const failure = error instanceof AuthFailure ? error : new AuthFailure("UPLOAD_STORAGE_UNAVAILABLE", 503);
     if (intent && fence) {
-      const safeCode = ["UPLOAD_SIZE_MISMATCH", "UPLOAD_TYPE_MISMATCH", "UPLOAD_CHECKSUM_MISMATCH", "UPLOAD_INVALID_FORMAT", "UPLOAD_OBJECT_MISSING"].includes(failure.code)
+      const safeCode = [
+        "UPLOAD_SIZE_MISMATCH",
+        "UPLOAD_TYPE_MISMATCH",
+        "UPLOAD_CHECKSUM_MISMATCH",
+        "UPLOAD_INVALID_FORMAT",
+        "UPLOAD_OBJECT_MISSING",
+        "DOCUMENT_NOT_ACTIVE_FOR_REPLACEMENT",
+        "REPLACEMENT_ALREADY_PENDING",
+      ].includes(failure.code)
         ? failure.code : "UPLOAD_RETRY_REQUIRED";
       await database.update(documentUploadIntents).set({ state: "FAILED", failureCode: safeCode,
         finalizeLeaseToken: null, finalizeLeaseUntil: null }).where(and(eq(documentUploadIntents.id, id),
@@ -411,6 +557,8 @@ export async function listDocuments(
     const conditions: SQL[] = [];
     if (liveAccount.role !== "ADMIN") {
       conditions.push(eq(sopDocuments.status, "ACTIVE"));
+    } else {
+      conditions.push(ne(sopDocuments.status, "SUPERSEDED"));
     }
     if (query.q.length > 0) {
       const pattern = `%${escapeIlikePattern(query.q)}%`;
@@ -425,6 +573,9 @@ export async function listDocuments(
     const rows = await transaction
       .select({
         id: sopDocuments.id,
+        versionGroupId: sopDocuments.versionGroupId,
+        versionNumber: sopDocuments.versionNumber,
+        replacesDocumentId: sopDocuments.replacesDocumentId,
         title: sopDocuments.title,
         fileName: sopDocuments.fileName,
         mimeType: sopDocuments.mimeType,
@@ -459,6 +610,127 @@ export async function listDocuments(
       hasMore && lastRow
         ? encodeDocumentLibraryCursor({ createdAt: lastRow.cursorCreatedAt, id: lastRow.id })
         : null;
+
+    const previousVersionsMap = new Map<string, DocumentVersionHistoryItemDto[]>();
+    const pendingReplacementMap = new Map<string, DocumentPendingReplacementDto>();
+    const activeGroupIds = Array.from(
+      new Set(
+        pageRows
+          .filter((row) => row.status === "ACTIVE")
+          .map((row) => row.versionGroupId),
+      ),
+    );
+    const deletedCandidateGroupIds = Array.from(
+      new Set(
+        pageRows
+          .filter(
+            (row) =>
+              liveAccount.role === "ADMIN" &&
+              row.status === "DELETED" &&
+              row.replacesDocumentId !== null &&
+              row.verifiedAt !== null,
+          )
+          .map((row) => row.versionGroupId),
+      ),
+    );
+    const dbActiveGroupSet = new Set<string>(activeGroupIds);
+    if (deletedCandidateGroupIds.length > 0) {
+      const liveActiveGroups = await transaction
+        .select({ versionGroupId: sopDocuments.versionGroupId })
+        .from(sopDocuments)
+        .where(
+          and(
+            inArray(sopDocuments.versionGroupId, deletedCandidateGroupIds),
+            eq(sopDocuments.status, "ACTIVE"),
+          ),
+        );
+      for (const entry of liveActiveGroups) {
+        dbActiveGroupSet.add(entry.versionGroupId);
+      }
+    }
+
+    const historyGroupIds = Array.from(
+      new Set([
+        ...activeGroupIds,
+        ...deletedCandidateGroupIds.filter((groupId) => !dbActiveGroupSet.has(groupId)),
+      ]),
+    );
+
+    if (historyGroupIds.length > 0) {
+      const supersededRows = await transaction
+        .select({
+          id: sopDocuments.id,
+          versionGroupId: sopDocuments.versionGroupId,
+          versionNumber: sopDocuments.versionNumber,
+          title: sopDocuments.title,
+          fileName: sopDocuments.fileName,
+          mimeType: sopDocuments.mimeType,
+          sizeBytes: sopDocuments.sizeBytes,
+          uploaderName: authUsers.name,
+          createdAt: sopDocuments.createdAt,
+          verifiedAt: sopDocuments.verifiedAt,
+          supersededAt: sopDocuments.supersededAt,
+        })
+        .from(sopDocuments)
+        .innerJoin(authUsers, eq(sopDocuments.uploadedBy, authUsers.id))
+        .where(
+          and(
+            inArray(sopDocuments.versionGroupId, historyGroupIds),
+            eq(sopDocuments.status, "SUPERSEDED"),
+          ),
+        )
+        .orderBy(desc(sopDocuments.versionNumber), desc(sopDocuments.createdAt));
+
+      for (const prev of supersededRows) {
+        if (!prev.supersededAt) continue;
+        const list = previousVersionsMap.get(prev.versionGroupId) ?? [];
+        list.push({
+          id: prev.id,
+          versionNumber: prev.versionNumber,
+          title: prev.title,
+          fileName: prev.fileName,
+          mimeType: prev.mimeType as typeof documentMimeTypes[number],
+          fileType: prev.mimeType === "application/pdf" ? "PDF" : "DOCX",
+          sizeBytes: prev.sizeBytes,
+          uploaderName: prev.uploaderName,
+          uploadedAt: prev.createdAt.toISOString(),
+          verifiedAt: prev.verifiedAt ? prev.verifiedAt.toISOString() : null,
+          supersededAt: prev.supersededAt.toISOString(),
+          status: "SUPERSEDED",
+        });
+        previousVersionsMap.set(prev.versionGroupId, list);
+      }
+    }
+
+    if (liveAccount.role === "ADMIN" && activeGroupIds.length > 0) {
+      const inFlightRows = await transaction
+        .select({
+          id: sopDocuments.id,
+          versionGroupId: sopDocuments.versionGroupId,
+          versionNumber: sopDocuments.versionNumber,
+          status: sopDocuments.status,
+        })
+        .from(sopDocuments)
+        .where(
+          and(
+            inArray(sopDocuments.versionGroupId, activeGroupIds),
+            inArray(sopDocuments.status, ["UPLOADED", "PROCESSING", "PENDING_VERIFICATION"]),
+          ),
+        );
+      for (const pending of inFlightRows) {
+        if (
+          pending.status === "UPLOADED" ||
+          pending.status === "PROCESSING" ||
+          pending.status === "PENDING_VERIFICATION"
+        ) {
+          pendingReplacementMap.set(pending.versionGroupId, {
+            id: pending.id,
+            versionNumber: pending.versionNumber,
+            status: pending.status,
+          });
+        }
+      }
+    }
 
     const latestJobMap = new Map<
       string,
@@ -545,8 +817,19 @@ export async function listDocuments(
             }
           : null;
 
+      const showPreviousVersions =
+        row.status === "ACTIVE" ||
+        (liveAccount.role === "ADMIN" &&
+          row.status === "DELETED" &&
+          row.replacesDocumentId !== null &&
+          row.verifiedAt !== null &&
+          !dbActiveGroupSet.has(row.versionGroupId));
+
       return {
         id: row.id,
+        versionGroupId: row.versionGroupId,
+        versionNumber: row.versionNumber,
+        replacesDocumentId: row.replacesDocumentId,
         title: row.title,
         fileName: row.fileName,
         mimeType: row.mimeType as typeof documentMimeTypes[number],
@@ -558,6 +841,15 @@ export async function listDocuments(
         deletedAt: row.deletedAt ? row.deletedAt.toISOString() : null,
         status: row.status,
         diagnostics,
+        pendingReplacement:
+          liveAccount.role === "ADMIN" && row.status === "ACTIVE"
+            ? (pendingReplacementMap.get(row.versionGroupId) ?? null)
+            : null,
+        previousVersions: showPreviousVersions
+          ? (previousVersionsMap.get(row.versionGroupId) ?? []).filter(
+              (prev) => prev.versionNumber < row.versionNumber,
+            )
+          : [],
       };
     });
 
@@ -584,7 +876,16 @@ export async function authorizeDocumentSource(
     const whereClause =
       liveAccount.role === "ADMIN"
         ? and(eq(sopDocuments.id, documentId), ne(sopDocuments.status, "DELETED"))
-        : and(eq(sopDocuments.id, documentId), eq(sopDocuments.status, "ACTIVE"));
+        : and(
+            eq(sopDocuments.id, documentId),
+            or(
+              eq(sopDocuments.status, "ACTIVE"),
+              and(
+                eq(sopDocuments.status, "SUPERSEDED"),
+                sql`exists (select 1 from app.sop_documents curr where curr.version_group_id = ${sopDocuments.versionGroupId} and curr.status = 'ACTIVE')`,
+              ),
+            ),
+          );
 
     const [doc] = await transaction
       .select({
@@ -676,7 +977,16 @@ export async function readDocumentSourceContent(
     const whereClause =
       liveAccount.role === "ADMIN"
         ? and(eq(sopDocuments.id, documentId), ne(sopDocuments.status, "DELETED"))
-        : and(eq(sopDocuments.id, documentId), eq(sopDocuments.status, "ACTIVE"));
+        : and(
+            eq(sopDocuments.id, documentId),
+            or(
+              eq(sopDocuments.status, "ACTIVE"),
+              and(
+                eq(sopDocuments.status, "SUPERSEDED"),
+                sql`exists (select 1 from app.sop_documents curr where curr.version_group_id = ${sopDocuments.versionGroupId} and curr.status = 'ACTIVE')`,
+              ),
+            ),
+          );
 
     const [doc] = await transaction
       .select({

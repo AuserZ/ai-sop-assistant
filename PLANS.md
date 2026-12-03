@@ -41,6 +41,7 @@ Default execution order is S01–S16. Each sprint depends on the VERIFIED predec
 | S17 | Multi-conversation history (list, reopen, search, rename, soft-archive) | 5 (P1, user-authorized 28 Nov 2026) | C7; ADR 18/20 | IMPLEMENTED (CI/DB/E2E pending) | [S17.md](docs/verification/S17.md) |
 | S18 | Hide SOP Drafting menu and add Admin-only Chat Log (`/chat-log`, search, filter, expand, CSV export) | 5 (Enhancement, user-authorized 2 Dec 2026) | ENH-NAV-1/2, ENH-CL-1–8; U4, ADR 18/20 | IMPLEMENTED (CI/Security pending) | [S18.md](docs/verification/S18.md) |
 | S19 | Remove Flagged review items panel and orphaned issue-count copy from verification/document UI | 5 (Enhancement, user-authorized 3 Dec 2026) | ENH-VER-1–4; D3, U4, ADR 17 | IMPLEMENTED (E2E/CI/Security pending) | [S19.md](docs/verification/S19.md) |
+| S20 | SOP document versioning and replacement (`Update SOP` + read-only previous-version dropdown) | 5 (P1 `D6`, user-authorized 3 Dec 2026) | D6, D6-1–D6-6; D1–D5, C2, U4, ADR 17 | IMPLEMENTED (DB/E2E/CI/Security pending) | [S20.md](docs/verification/S20.md) |
 
 ## Definition of done — applies to every sprint
 
@@ -296,6 +297,22 @@ Verify after development:
 - [ ] Audit history, SOP Library diagnostics, and Upload status summary show clean page/chunk metadata without orphaned issue/review-note counts.
 - [ ] Admin can still preview PDF/DOCX derivatives, search/highlight extracted text, reject with notes, reprocess, and explicitly confirm/approve to `ACTIVE`; Staff/anonymous requests remain denied (`403`/`401`).
 - [ ] `check:prd`, `lint`, `typecheck`, `npm test`, `next build --webpack`, Pass 1 QA, and available live verification checks pass with both protected PRDs unchanged.
+
+### S20 — SOP document versioning and replacement (`D6`)
+**Status:** `IMPLEMENTED` (explicitly requested by user on 3 December 2026; local `check:prd`, `lint`, `typecheck`, `npm test` 31/31 files / 210/210 tests, `next build --webpack`, and Pass 1 Independent QA **PASS** 5/5 closed in [S20.md](docs/verification/S20.md); live `test:db`, Playwright `test:browser`, hosted CI, Security review, and Pass 2 QA pending before `VERIFIED`). **Depends on:** `S06`, `S07`, `S08`, `S09`. **Spec:** [document-versioning-prd.md](docs/document-versioning-prd.md). **Mapping:** `D6` (`D6-1`–`D6-6`), preserving `C2`–`C5`, `D1`–`D5`, `U4`, `ADR 17`.
+
+Development scope:
+- **Database (`D6-1`):** Add Drizzle migration `0009_document_versioning.sql` (`replaces_document_id` on `document_upload_intents`; `version_group_id`, `version_number`, `replaces_document_id`, `superseded_by_document_id`, `superseded_at`, and `SUPERSEDED` status on `sop_documents`; backfill existing rows to `v1`; unique `(version_group_id, version_number)`, one `ACTIVE` per group, and one in-flight draft per group indexes; trigger enforcement preventing `SUPERSEDED` reactivation or out-of-order activation; least-privilege `GRANT UPDATE (superseded_by_document_id, superseded_at)`).
+- **Backend services & APIs (`D6-2`–`D6-5`):** Extend `POST /api/documents/upload-init` and finalization (`POST /api/documents/[id]/process`) with optional `replacesDocumentId` (Admin-only, `ACTIVE` target, no concurrent in-flight replacement). Update `verifyDocument` (`APPROVE`) to atomically retire the previous `ACTIVE` version to `SUPERSEDED` and activate the latest version in one transaction; block `verify`/`reprocess`/`replace` on `SUPERSEDED` versions (`409 DOCUMENT_SUPERSEDED`). Update `GET /api/documents` to hide `SUPERSEDED` rows from top-level results while attaching read-only `previousVersions` (ordered newest-first) and Admin `pendingReplacement` metadata. Update `/source` and `/source/content` so Staff can open/download `SUPERSEDED` versions only while their version group has a live `ACTIVE` SOP. Keep both RAG SQL branches and chat citation checks strictly `ACTIVE`-only.
+- **Frontend UI (`D6-6`):** Add Admin-only `Update New Version` button (opening the replacement upload modal with `replacesDocumentId`) and the read-only Version History dropdown inside `/documents/[id]/verify` header (with `Inspect`, `Open`, `Download` and zero switch/reactivate controls); keep the read-only Version History dropdown on versioned `/documents` rows for Admin & Staff as well, plus version/replacement/superseded banners in `/documents/[id]/verify`.
+- **Tests:** Add/update unit (`tests/unit/documents.test.ts`, `library.test.ts`, `verification.test.ts`, `document-service.test.ts`), DB integration (`tests/integration/versioning.test.ts`), and browser E2E (`tests/e2e/versioning.spec.ts`) tests covering lifecycle, RBAC, trigger enforcement, ACTIVE-only retrieval, and dropdown/update UX.
+
+Verify after development:
+- [ ] Admin can click `Update SOP` on an `ACTIVE` SOP to upload v2; v1 remains `ACTIVE` until v2 is manually verified and approved.
+- [ ] Approving v2 atomically activates v2 (`ACTIVE`) and retires v1 (`SUPERSEDED`); semantic/keyword retrieval and citations immediately use only v2 and exclude v1.
+- [ ] Both Admin and Staff see a single row for the SOP with a read-only version dropdown showing v2 (Active · Latest) and v1 (Previous) with Open/Download and no control or API/DB path to switch back to v1.
+- [ ] Staff/anonymous replacement uploads return `403`/`401`; concurrent in-flight replacements return `409`; deleting the active latest version never reactivates any `SUPERSEDED` version and blocks Staff access to its history.
+- [ ] `check:prd`, `lint`, `typecheck`, `npm test`, `next build --webpack`, Pass 1 QA, and available live DB/browser checks pass with both protected PRDs unchanged.
 
 ## Requirement map
 
