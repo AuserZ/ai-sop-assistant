@@ -11,7 +11,7 @@ import type {
 export const maximumUploadBytes = 20_000_000;
 const metadataTimeoutMilliseconds = 35_000;
 const mimeTypeSchema = z.enum(["application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"]);
-const lifecycleStatusSchema = z.enum(["UPLOADED", "PROCESSING", "PENDING_VERIFICATION", "ACTIVE", "REJECTED", "FAILED", "DELETED"]);
+const lifecycleStatusSchema = z.enum(["UPLOADED", "PROCESSING", "PENDING_VERIFICATION", "ACTIVE", "SUPERSEDED", "REJECTED", "FAILED", "DELETED"]);
 const cleanupStateSchema = z.enum(["PENDING", "RUNNING", "COMPLETED", "FAILED"]);
 const cleanupSchema = z.object({
   state: cleanupStateSchema,
@@ -22,6 +22,9 @@ const cleanupSchema = z.object({
 const jobStateSchema = z.enum(["QUEUED", "RUNNING", "COMPLETED", "FAILED", "WAITING_FOR_PIPELINE"]);
 const documentSchema = z.object({
   id: z.uuid(),
+  versionGroupId: z.uuid().nullable().optional().default(null),
+  versionNumber: z.number().int().positive().nullable().optional().default(null),
+  replacesDocumentId: z.uuid().nullable().optional().default(null),
   title: z.string(),
   fileName: z.string(),
   mimeType: mimeTypeSchema,
@@ -73,8 +76,32 @@ const libraryDiagnosticsSchema = z.object({
   cleanup: cleanupSchema.nullable().optional().default(null),
 });
 
+const versionHistoryItemSchema = z.object({
+  id: z.uuid(),
+  versionNumber: z.number().int().positive(),
+  title: z.string(),
+  fileName: z.string(),
+  mimeType: mimeTypeSchema,
+  fileType: z.enum(["PDF", "DOCX"]),
+  sizeBytes: z.number().int().positive().max(maximumUploadBytes),
+  uploaderName: z.string(),
+  uploadedAt: z.string().datetime(),
+  verifiedAt: z.string().datetime().nullable(),
+  supersededAt: z.string().datetime(),
+  status: z.literal("SUPERSEDED"),
+});
+
+const pendingReplacementSchema = z.object({
+  id: z.uuid(),
+  versionNumber: z.number().int().positive(),
+  status: z.enum(["UPLOADED", "PROCESSING", "PENDING_VERIFICATION"]),
+});
+
 const libraryItemSchema = z.object({
   id: z.uuid(),
+  versionGroupId: z.uuid(),
+  versionNumber: z.number().int().positive(),
+  replacesDocumentId: z.uuid().nullable(),
   title: z.string(),
   fileName: z.string(),
   mimeType: mimeTypeSchema,
@@ -86,6 +113,8 @@ const libraryItemSchema = z.object({
   deletedAt: z.string().datetime().nullable().optional().default(null),
   status: lifecycleStatusSchema,
   diagnostics: libraryDiagnosticsSchema.nullable(),
+  pendingReplacement: pendingReplacementSchema.nullable().optional().default(null),
+  previousVersions: z.array(versionHistoryItemSchema).optional().default([]),
 });
 
 const libraryResponseSchema = z.object({
@@ -151,6 +180,9 @@ const messages: Record<string, string> = {
   EMBEDDING_PROVIDER_TRANSIENT: "Indexing is temporarily unavailable. Retry processing.",
   EMBEDDING_PROVIDER_REJECTED: "Indexing failed to generate embeddings for this document.",
   DOCUMENT_DELETED: "This SOP document has been deleted and is no longer available.",
+  DOCUMENT_SUPERSEDED: "This SOP version has been replaced by a newer version and cannot be reactivated or modified.",
+  DOCUMENT_NOT_ACTIVE_FOR_REPLACEMENT: "Only an active SOP document can be updated with a new version.",
+  REPLACEMENT_ALREADY_PENDING: "A newer version of this SOP is already uploaded or awaiting verification.",
   CLEANUP_STORAGE_UNAVAILABLE: "Storage cleanup is temporarily unavailable and will retry.",
 };
 

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { processUpload } from "../../src/components/documents/client";
+import { listLibraryDocuments, processUpload } from "../../src/components/documents/client";
 
 const document = { id: randomUUID(), title: "Synthetic upload", fileName: "synthetic.pdf", mimeType: "application/pdf",
   sizeBytes: 1, sha256: "0".repeat(64), uploadStatus: "ACCEPTED", status: "UPLOADED", failureCode: null,
@@ -47,5 +47,63 @@ describe("D2 bounded document metadata requests", () => {
     expect(settled).toBe(false);
     await vi.advanceTimersByTimeAsync(6_000);
     expect(await outcome).toMatchObject({ name: "TimeoutError" });
+  });
+
+  it("D6 parses versioned library responses with previousVersions and pendingReplacement", async () => {
+    const groupId = randomUUID();
+    const v2Id = randomUUID();
+    const v1Id = groupId;
+    const nowIso = "2026-12-03T02:00:00.000Z";
+    const earlierIso = "2026-12-01T02:00:00.000Z";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          items: [
+            {
+              id: v2Id,
+              versionGroupId: groupId,
+              versionNumber: 2,
+              replacesDocumentId: v1Id,
+              title: "SOP Handling Customer",
+              fileName: "sop-handling-customer-v2.pdf",
+              mimeType: "application/pdf",
+              fileType: "PDF",
+              sizeBytes: 1200,
+              uploaderName: "Synthetic Admin",
+              uploadedAt: nowIso,
+              verifiedAt: nowIso,
+              deletedAt: null,
+              status: "ACTIVE",
+              diagnostics: null,
+              pendingReplacement: null,
+              previousVersions: [
+                {
+                  id: v1Id,
+                  versionNumber: 1,
+                  title: "SOP Handling Customer",
+                  fileName: "sop-handling-customer-v1.pdf",
+                  mimeType: "application/pdf",
+                  fileType: "PDF",
+                  sizeBytes: 1024,
+                  uploaderName: "Synthetic Admin",
+                  uploadedAt: earlierIso,
+                  verifiedAt: earlierIso,
+                  supersededAt: nowIso,
+                  status: "SUPERSEDED",
+                },
+              ],
+            },
+          ],
+          nextCursor: null,
+        }),
+      ),
+    );
+    const result = await listLibraryDocuments({ q: "Handling Customer" }, new AbortController().signal);
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0]?.versionNumber).toBe(2);
+    expect(result.items[0]?.previousVersions).toHaveLength(1);
+    expect(result.items[0]?.previousVersions[0]?.id).toBe(v1Id);
+    expect(result.items[0]?.previousVersions[0]?.status).toBe("SUPERSEDED");
   });
 });

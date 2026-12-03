@@ -25,9 +25,11 @@ import {
   reprocessDocumentInput,
   verifyDocumentInput,
   type DocumentReviewDto,
+  type ReviewVersionItemDto,
   type VerificationMutationResponse,
   type VerificationRecordDto,
 } from "./contracts";
+import type { DocumentMimeType, DocumentPendingReplacementDto } from "../documents/contracts";
 
 type Transaction = Parameters<Parameters<AuthDatabase["transaction"]>[0]>[0];
 
@@ -138,6 +140,75 @@ async function loadDocumentReview(transaction: Transaction, documentId: string):
     .where(eq(sopVerificationRecords.documentId, doc.id))
     .orderBy(desc(sopVerificationRecords.createdAt));
 
+  const versionRows = await transaction
+    .select({
+      id: sopDocuments.id,
+      versionNumber: sopDocuments.versionNumber,
+      title: sopDocuments.title,
+      fileName: sopDocuments.fileName,
+      mimeType: sopDocuments.mimeType,
+      sizeBytes: sopDocuments.sizeBytes,
+      uploaderName: authUsers.name,
+      createdAt: sopDocuments.createdAt,
+      verifiedAt: sopDocuments.verifiedAt,
+      supersededAt: sopDocuments.supersededAt,
+      status: sopDocuments.status,
+    })
+    .from(sopDocuments)
+    .innerJoin(authUsers, eq(sopDocuments.uploadedBy, authUsers.id))
+    .where(
+      and(
+        eq(sopDocuments.versionGroupId, doc.versionGroupId),
+        inArray(sopDocuments.status, ["ACTIVE", "SUPERSEDED"]),
+      ),
+    )
+    .orderBy(desc(sopDocuments.versionNumber), desc(sopDocuments.createdAt));
+
+  const versions: ReviewVersionItemDto[] = versionRows
+    .filter((row): row is typeof row & { status: "ACTIVE" | "SUPERSEDED" } =>
+      row.status === "ACTIVE" || row.status === "SUPERSEDED",
+    )
+    .map((row) => ({
+      id: row.id,
+      versionNumber: row.versionNumber,
+      title: row.title,
+      fileName: row.fileName,
+      mimeType: row.mimeType as DocumentMimeType,
+      fileType: row.mimeType === "application/pdf" ? "PDF" : "DOCX",
+      sizeBytes: row.sizeBytes,
+      uploaderName: row.uploaderName,
+      uploadedAt: row.createdAt.toISOString(),
+      verifiedAt: row.verifiedAt ? row.verifiedAt.toISOString() : null,
+      supersededAt: row.supersededAt ? row.supersededAt.toISOString() : null,
+      status: row.status,
+    }));
+
+  const [inFlightRow] = await transaction
+    .select({
+      id: sopDocuments.id,
+      versionNumber: sopDocuments.versionNumber,
+      status: sopDocuments.status,
+    })
+    .from(sopDocuments)
+    .where(
+      and(
+        eq(sopDocuments.versionGroupId, doc.versionGroupId),
+        ne(sopDocuments.id, doc.id),
+        inArray(sopDocuments.status, ["UPLOADED", "PROCESSING", "PENDING_VERIFICATION"]),
+      ),
+    );
+  const pendingReplacement: DocumentPendingReplacementDto | null =
+    inFlightRow &&
+    (inFlightRow.status === "UPLOADED" ||
+      inFlightRow.status === "PROCESSING" ||
+      inFlightRow.status === "PENDING_VERIFICATION")
+      ? {
+          id: inFlightRow.id,
+          versionNumber: inFlightRow.versionNumber,
+          status: inFlightRow.status,
+        }
+      : null;
+
   const hasPreview =
     doc.status !== "DELETED" && (doc.mimeType === "application/pdf" || Boolean(doc.previewKey));
   const previewVersion = doc.processedAttemptId ?? doc.updatedAt.toISOString();
@@ -149,6 +220,11 @@ async function loadDocumentReview(transaction: Transaction, documentId: string):
   return {
     document: {
       id: doc.id,
+      versionGroupId: doc.versionGroupId,
+      versionNumber: doc.versionNumber,
+      replacesDocumentId: doc.replacesDocumentId,
+      supersededByDocumentId: doc.supersededByDocumentId,
+      supersededAt: doc.supersededAt ? doc.supersededAt.toISOString() : null,
       title: doc.title,
       fileName: doc.fileName,
       mimeType: doc.mimeType,
@@ -179,6 +255,8 @@ async function loadDocumentReview(transaction: Transaction, documentId: string):
       resolvedAt: issue.resolvedAt ? issue.resolvedAt.toISOString() : null,
     })),
     verificationHistory,
+    versions,
+    pendingReplacement,
   };
 }
 
@@ -247,15 +325,40 @@ export async function verifyDocument(
   return database.transaction(async (transaction) => {
     await lockCurrentAdmin(account, transaction);
 
-    const [doc] = await transaction
+    const [docRef] = await transaction
+      .select({ id: sopDocuments.id, versionGroupId: sopDocuments.versionGroupId })
+      .from(sopDocuments)
+      .where(eq(sopDocuments.id, documentId));
+    if (!docRef) throw new AuthFailure("NOT_FOUND", 404);
+
+    // Lock the entire version group in deterministic ID order so replacement switchover is atomic and deadlock-free.
+    const groupDocs = await transaction
       .select()
       .from(sopDocuments)
-      .where(eq(sopDocuments.id, documentId))
+      .where(eq(sopDocuments.versionGroupId, docRef.versionGroupId))
+      .orderBy(asc(sopDocuments.id))
       .for("update");
+    const doc = groupDocs.find((entry) => entry.id === documentId);
     if (!doc) throw new AuthFailure("NOT_FOUND", 404);
     if (doc.status === "DELETED") throw new AuthFailure("DOCUMENT_DELETED", 409);
+    if (doc.status === "SUPERSEDED") throw new AuthFailure("DOCUMENT_SUPERSEDED", 409);
     if (doc.status === "ACTIVE") throw new AuthFailure("DOCUMENT_ALREADY_ACTIVE", 409);
     if (doc.status !== "PENDING_VERIFICATION") throw new AuthFailure("VERIFICATION_STATE_CONFLICT", 409);
+
+    if (request.decision === "APPROVE") {
+      const hasNewerActiveOrSuperseded = groupDocs.some(
+        (entry) =>
+          entry.versionNumber > doc.versionNumber &&
+          (entry.status === "ACTIVE" || entry.status === "SUPERSEDED"),
+      );
+      if (hasNewerActiveOrSuperseded) {
+        throw new AuthFailure("VERIFICATION_STALE_SNAPSHOT", 409);
+      }
+    }
+    const previousActive =
+      request.decision === "APPROVE"
+        ? (groupDocs.find((entry) => entry.status === "ACTIVE" && entry.id !== doc.id) ?? null)
+        : null;
 
     if (
       doc.sha256 !== request.expectedSha256 ||
@@ -379,6 +482,34 @@ export async function verifyDocument(
       .set({ verificationStatus: decision })
       .where(and(eq(sopExtractionPages.documentId, doc.id), eq(sopExtractionPages.jobId, job.id)));
 
+    if (request.decision === "APPROVE" && previousActive) {
+      await transaction
+        .update(sopDocuments)
+        .set({
+          status: "SUPERSEDED",
+          activeJobId: null,
+          activePipelineVersion: null,
+          activeAttemptId: null,
+          supersededByDocumentId: doc.id,
+          supersededAt: insertedRecord.createdAt,
+          updatedAt: sql`clock_timestamp()`,
+        })
+        .where(eq(sopDocuments.id, previousActive.id));
+
+      await transaction.insert(auditEvents).values({
+        actorId: account.id,
+        action: "document.version_superseded",
+        targetId: previousActive.id,
+        outcome: "superseded",
+        metadata: {
+          versionGroupId: doc.versionGroupId,
+          previousVersionNumber: previousActive.versionNumber,
+          supersededByDocumentId: doc.id,
+          nextVersionNumber: doc.versionNumber,
+        },
+      });
+    }
+
     await transaction
       .update(sopDocuments)
       .set(
@@ -415,6 +546,9 @@ export async function verifyDocument(
         jobId: job.id,
         recordId: insertedRecord.id,
         decision,
+        versionGroupId: doc.versionGroupId,
+        versionNumber: doc.versionNumber,
+        supersededDocumentId: previousActive?.id ?? null,
         issueTotal: issueSummary.total,
         issueResolved: issueSummary.resolved,
         issueUnresolved: issueSummary.unresolved,
@@ -441,16 +575,45 @@ export async function reprocessDocument(
   return database.transaction(async (transaction) => {
     await lockCurrentAdmin(account, transaction);
 
-    const [doc] = await transaction
+    const [docRef] = await transaction
+      .select({ id: sopDocuments.id, versionGroupId: sopDocuments.versionGroupId })
+      .from(sopDocuments)
+      .where(eq(sopDocuments.id, documentId));
+    if (!docRef) throw new AuthFailure("NOT_FOUND", 404);
+
+    const groupDocs = await transaction
       .select()
       .from(sopDocuments)
-      .where(eq(sopDocuments.id, documentId))
+      .where(eq(sopDocuments.versionGroupId, docRef.versionGroupId))
+      .orderBy(asc(sopDocuments.id))
       .for("update");
+    const doc = groupDocs.find((entry) => entry.id === documentId);
     if (!doc) throw new AuthFailure("NOT_FOUND", 404);
     if (doc.status === "DELETED") throw new AuthFailure("DOCUMENT_DELETED", 409);
+    if (doc.status === "SUPERSEDED") throw new AuthFailure("DOCUMENT_SUPERSEDED", 409);
     if (doc.status === "ACTIVE") throw new AuthFailure("DOCUMENT_ALREADY_ACTIVE", 409);
     if (doc.status === "UPLOADED" || doc.status === "PROCESSING") {
       throw new AuthFailure("DOCUMENT_ALREADY_PROCESSING", 409);
+    }
+    if (
+      groupDocs.some(
+        (entry) =>
+          entry.id !== doc.id &&
+          (entry.status === "UPLOADED" ||
+            entry.status === "PROCESSING" ||
+            entry.status === "PENDING_VERIFICATION"),
+      )
+    ) {
+      throw new AuthFailure("REPLACEMENT_ALREADY_PENDING", 409);
+    }
+    if (
+      groupDocs.some(
+        (entry) =>
+          entry.versionNumber > doc.versionNumber &&
+          (entry.status === "ACTIVE" || entry.status === "SUPERSEDED"),
+      )
+    ) {
+      throw new AuthFailure("VERIFICATION_STALE_SNAPSHOT", 409);
     }
     if (doc.sha256 !== request.expectedSha256) {
       throw new AuthFailure("VERIFICATION_STALE_SNAPSHOT", 409);

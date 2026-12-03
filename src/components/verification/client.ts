@@ -39,12 +39,17 @@ const verificationRecordSchema = z.object({
 const reviewSchema = z.object({
   document: z.object({
     id: z.uuid(),
+    versionGroupId: z.uuid(),
+    versionNumber: z.number().int().positive(),
+    replacesDocumentId: z.uuid().nullable(),
+    supersededByDocumentId: z.uuid().nullable(),
+    supersededAt: z.string().datetime().nullable(),
     title: z.string(),
     fileName: z.string(),
     mimeType: z.string(),
     sizeBytes: z.number().int().positive(),
     sha256: z.string().regex(/^[a-f0-9]{64}$/),
-    status: z.enum(["UPLOADED", "PROCESSING", "PENDING_VERIFICATION", "ACTIVE", "REJECTED", "FAILED", "DELETED"]),
+    status: z.enum(["UPLOADED", "PROCESSING", "PENDING_VERIFICATION", "ACTIVE", "SUPERSEDED", "REJECTED", "FAILED", "DELETED"]),
     latestJobId: z.uuid().nullable(),
     processedJobId: z.uuid().nullable(),
     processedPipelineVersion: z.string().nullable(),
@@ -102,6 +107,37 @@ const reviewSchema = z.object({
     }),
   ),
   verificationHistory: z.array(verificationRecordSchema),
+  versions: z
+    .array(
+      z.object({
+        id: z.uuid(),
+        versionNumber: z.number().int().positive(),
+        title: z.string(),
+        fileName: z.string(),
+        mimeType: z.enum([
+          "application/pdf",
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ]),
+        fileType: z.enum(["PDF", "DOCX"]),
+        sizeBytes: z.number().int().positive(),
+        uploaderName: z.string(),
+        uploadedAt: z.string().datetime(),
+        verifiedAt: z.string().datetime().nullable(),
+        supersededAt: z.string().datetime().nullable(),
+        status: z.enum(["ACTIVE", "SUPERSEDED"]),
+      }),
+    )
+    .optional()
+    .default([]),
+  pendingReplacement: z
+    .object({
+      id: z.uuid(),
+      versionNumber: z.number().int().positive(),
+      status: z.enum(["UPLOADED", "PROCESSING", "PENDING_VERIFICATION"]),
+    })
+    .nullable()
+    .optional()
+    .default(null),
 });
 
 const mutationSchema = reviewSchema.extend({
@@ -120,6 +156,8 @@ const verificationErrorMessages: Record<string, string> = {
   DOCUMENT_ALREADY_ACTIVE: "This SOP is already ACTIVE and cannot be modified in place.",
   DOCUMENT_ALREADY_PROCESSING: "This SOP is already queued or processing.",
   DOCUMENT_DELETED: "This SOP document has been deleted and can no longer be verified or reprocessed.",
+  DOCUMENT_SUPERSEDED: "This SOP version has been replaced by a newer version and cannot be reactivated or modified.",
+  REPLACEMENT_ALREADY_PENDING: "Another version of this SOP is already queued or awaiting verification.",
   PREVIEW_NOT_AVAILABLE: "No PDF preview is currently available for this document.",
 };
 

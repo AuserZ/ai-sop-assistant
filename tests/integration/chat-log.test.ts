@@ -91,6 +91,8 @@ describe("S18 Admin Chat Log PostgreSQL integration (ENH-CL-1..7, U4)", () => {
     });
     await database.insert(schema.sopDocuments).values({
       id: docId,
+      versionGroupId: docId,
+      versionNumber: 1,
       title: `${tag} Incident & Safety Reporting`,
       fileName: `${tag.toLowerCase()}-incident.pdf`,
       mimeType: "application/pdf",

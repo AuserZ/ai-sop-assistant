@@ -91,6 +91,7 @@ async function verifyAndConsumeCallback(
     .where(eq(sopDocuments.id, job.documentId!));
   if (!doc) throw new AuthFailure("NOT_FOUND", 404);
   if (doc.status === "DELETED") throw new AuthFailure("DOCUMENT_DELETED", 409);
+  if (doc.status === "SUPERSEDED") throw new AuthFailure("DOCUMENT_SUPERSEDED", 409);
 
   return job;
 }

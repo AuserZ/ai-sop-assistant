@@ -26,11 +26,13 @@ async function uploadAndWaitForReview(
   buffer: Buffer,
 ) {
   await page.goto("/documents");
-  await expect(page.getByRole("heading", { name: "Upload SOP", exact: true })).toBeVisible();
-  await page.getByLabel("SOP title", { exact: true }).fill(title);
-  await page.getByLabel("SOP file", { exact: true }).setInputFiles({ name, mimeType, buffer });
   await page.getByRole("button", { name: "Upload SOP", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Upload saved", exact: true })).toBeVisible({ timeout: 30_000 });
+  const dialog = page.getByRole("dialog", { name: "SOP upload" });
+  await expect(dialog.getByRole("heading", { name: "Upload SOP", exact: true })).toBeVisible();
+  await dialog.getByLabel("Title", { exact: true }).fill(title);
+  await dialog.getByLabel("SOP file", { exact: true }).setInputFiles({ name, mimeType, buffer });
+  await dialog.getByRole("button", { name: "Upload", exact: true }).click();
+  await expect(dialog.getByRole("heading", { name: "Upload saved", exact: true })).toBeVisible({ timeout: 30_000 });
 
   const documentId = new URL(page.url()).searchParams.get("document");
   expect(z.uuid().safeParse(documentId).success).toBe(true);
@@ -46,17 +48,21 @@ async function uploadAndWaitForReview(
     )
     .toBe("PENDING_VERIFICATION");
 
-  const reviewLink = page.getByRole("link", { name: "Review and verify", exact: true });
+  const reviewLink = dialog.getByRole("link", { name: "Review and verify", exact: true });
   if (!(await reviewLink.isVisible())) {
-    await page.getByRole("button", { name: "Refresh status", exact: true }).click();
+    await dialog.getByRole("button", { name: "Refresh status", exact: true }).click();
   }
   await expect(reviewLink).toBeVisible();
+  const uploadStatus = dialog.locator("[aria-label='Upload status']");
+  await expect(uploadStatus).toContainText(/\d+ pages · \d+ chunks/);
+  await expect(uploadStatus).not.toContainText(/review notes/i);
+
   await reviewLink.click();
   await expect(page).toHaveURL(new RegExp(`/documents/${documentId}/verify$`));
   return documentId!;
 }
 
-test("S06 Admin assisted verification workspace: PDF zoom/reject/reprocess/approve, DOCX derivative/issues, 320px reflow and Staff denial", async ({ page }) => {
+test("S06/S19 Admin assisted verification workspace: PDF zoom/reject/reprocess/approve, DOCX derivative without flagged-items box, 320px reflow and Staff denial", async ({ page }) => {
   test.setTimeout(210_000);
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.name));
@@ -117,8 +123,12 @@ test("S06 Admin assisted verification workspace: PDF zoom/reject/reprocess/appro
   await expect(page.getByRole("button", { name: "Reprocess document", exact: true })).toHaveCount(0);
 
   await page.getByRole("tab", { name: /^Audit history/ }).click();
+  const historyPanel = page.locator("#review-tabpanel-history");
   await expect(page.getByText("APPROVED (PENDING_VERIFICATION → ACTIVE)", { exact: true })).toBeVisible();
   await expect(page.getByText("REJECTED (PENDING_VERIFICATION → REJECTED)", { exact: true })).toBeVisible();
+  await expect(historyPanel).toContainText(/Reviewer: .+ · Pipeline: .+/);
+  await expect(historyPanel).not.toContainText(/Issues:\s*\d+\s*total/i);
+  await expect(historyPanel).not.toContainText(/\(\d+\s*resolved\)/i);
 
   await page.setViewportSize({ width: 320, height: 720 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
@@ -138,14 +148,31 @@ test("S06 Admin assisted verification workspace: PDF zoom/reject/reprocess/appro
     .poll(async () => docxCanvas.evaluate((element: HTMLCanvasElement) => element.width > 0 && element.height > 0))
     .toBe(true);
 
-  const issueCheckboxes = page.locator("input[id^='issue-']");
-  expect(await issueCheckboxes.count()).toBeGreaterThanOrEqual(2);
-  await issueCheckboxes.first().check();
-  await page.getByRole("button", { name: "Page 1", exact: true }).first().click();
+  const docxReviewResponse = await page.request.get(`/api/documents/${docxId}/review`);
+  expect(docxReviewResponse.status()).toBe(200);
+  const docxReviewPayload = await docxReviewResponse.json();
+  expect(Array.isArray(docxReviewPayload.issues) && docxReviewPayload.issues.length >= 2).toBe(true);
+
+  await expect(page.getByText(/Flagged review items/i)).toHaveCount(0);
+  await expect(page.locator("[aria-label='Verification issues']")).toHaveCount(0);
+  await expect(page.locator("input[id^='issue-']")).toHaveCount(0);
+
+  await page.getByRole("tab", { name: /^Extracted pages/ }).click();
+  await page.getByRole("button", { name: /^Page 1 \(docx_section_flow\)$/ }).click();
+  const quantityMarks = page
+    .locator("#review-tabpanel-pages mark[title='Verify numeric value or unit against the original preview']")
+    .filter({ hasText: "2.75 bar" });
+  await expect(quantityMarks.first()).toBeVisible();
 
   await page.getByLabel(/I compared the original preview/).check();
   await page.getByRole("button", { name: "Approve and activate SOP", exact: true }).click();
   await expect(page.getByTestId("document-status-badge")).toHaveText("ACTIVE", { timeout: 15_000 });
+
+  await page.goto("/documents");
+  const docxDiagnostics = page.getByTestId(`library-diagnostics-${docxId}`);
+  await expect(docxDiagnostics).toBeVisible({ timeout: 15_000 });
+  await expect(docxDiagnostics).toContainText(/\d+p · \d+ chunks/);
+  await expect(docxDiagnostics).not.toContainText(/\d+\s*issues/i);
 
   await signIn(page, "staff");
   for (const id of [pdfId, docxId]) {

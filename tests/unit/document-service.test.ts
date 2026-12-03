@@ -15,7 +15,8 @@ it("D2 retry uses the locked accepted intent after an earlier pending snapshot",
     ...input, id: randomUUID(), ownerId: owner.id, inputHash: createHash("sha256").update(JSON.stringify(input)).digest("hex"),
     stagingKey: "staging/synthetic", finalKey: "originals/synthetic", reservedBytes: 2,
     state: "AWAITING_UPLOAD", failureCode: null, uploadExpiresAt: new Date(Date.now() + 60_000),
-    expiresAt: new Date(Date.now() + 600_000), finalizeLeaseToken: null, finalizeLeaseUntil: null, createdAt: new Date(),
+    expiresAt: new Date(Date.now() + 600_000), finalizeLeaseToken: null, finalizeLeaseUntil: null,
+    replacesDocumentId: null, createdAt: new Date(),
   };
   const accepted = { ...pending, state: "ACCEPTED" as const };
   const jobId = randomUUID();
@@ -25,7 +26,7 @@ it("D2 retry uses the locked accepted intent after an earlier pending snapshot",
       const rows = (locked: boolean) => {
         if (table === authUsers) return [{ id: owner.id, active: true, role: "ADMIN" }];
         if (table === authSessions) return [{ id: owner.sessionId }];
-        if (table === sopDocuments) return [{ status: "UPLOADED", previewKey: null, processingErrorCode: null }];
+        if (table === sopDocuments) return [{ versionGroupId: pending.id, versionNumber: 1, replacesDocumentId: null, status: "UPLOADED", previewKey: null, processingErrorCode: null }];
         if (table === workflowJobs) return [{ id: jobId, state: "QUEUED", stage: null, attemptNumber: 1, errorCode: null }];
         if (table === documentUploadIntents && fields?.intent) return [{ intent: locked ? accepted : pending, expired: false, leaseActive: false }];
         if (table === documentUploadIntents) return [pending];

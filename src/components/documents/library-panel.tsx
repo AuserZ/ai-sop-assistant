@@ -10,10 +10,12 @@ import {
 } from "@tanstack/react-table";
 import {
   AlertCircle,
+  ChevronDown,
   ChevronRight,
   Download,
   ExternalLink,
   FileCheck2,
+  History,
   Loader2,
   MoreVertical,
   RefreshCw,
@@ -115,6 +117,7 @@ export function LibraryPanel({
   const [sourcePhase, setSourcePhase] = useState<string | null>(null);
   const [activeSource, setActiveSource] = useState<ActiveSourceSummary | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [openVersionMenuId, setOpenVersionMenuId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deleteBusyId, setDeleteBusyId] = useState<string | null>(null);
   const [deleteNotice, setDeleteNotice] = useState<string | null>(null);
@@ -129,14 +132,20 @@ export function LibraryPanel({
   }, [items.length, onCountChange]);
 
   useEffect(() => {
-    if (!openMenuId) return;
+    if (!openMenuId && !openVersionMenuId) return;
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpenMenuId(null);
+      if (event.key === "Escape") {
+        setOpenMenuId(null);
+        setOpenVersionMenuId(null);
+      }
     };
     const closeOnClick = (event: MouseEvent) => {
       const target = event.target as HTMLElement | null;
-      if (!target?.closest("[data-doc-action-menu]")) {
+      if (openMenuId && !target?.closest("[data-doc-action-menu]")) {
         setOpenMenuId(null);
+      }
+      if (openVersionMenuId && !target?.closest("[data-doc-version-menu]")) {
+        setOpenVersionMenuId(null);
       }
     };
     window.addEventListener("keydown", closeOnEscape);
@@ -145,7 +154,7 @@ export function LibraryPanel({
       window.removeEventListener("keydown", closeOnEscape);
       window.removeEventListener("mousedown", closeOnClick);
     };
-  }, [openMenuId]);
+  }, [openMenuId, openVersionMenuId]);
 
   const fetchLibrary = useCallback(
     async (queryText: string, cursor?: string, append = false) => {
@@ -240,6 +249,7 @@ export function LibraryPanel({
                 ...entry,
                 status: "DELETED",
                 deletedAt: result.document.deletedAt,
+                pendingReplacement: null,
                 diagnostics: entry.diagnostics
                   ? {
                       ...entry.diagnostics,
@@ -272,12 +282,13 @@ export function LibraryPanel({
   }, []);
 
   const handleSourceAccess = useCallback(
-    async (item: DocumentLibraryItemDto, disposition: "inline" | "attachment") => {
+    async (item: { id: string; title: string }, disposition: "inline" | "attachment") => {
       sourceController.current?.abort();
       const controller = new AbortController();
       sourceController.current = controller;
       setSourceBusyId(item.id);
       setOpenMenuId(null);
+      setOpenVersionMenuId(null);
       setError(null);
       setActiveSource(null);
       setSourcePhase(
@@ -408,12 +419,170 @@ export function LibraryPanel({
         header: "Title",
         cell: ({ row }) => {
           const item = row.original;
+          const isVersionMenuOpen = openVersionMenuId === item.id;
           return (
             <div className="min-w-0">
-              <p className="break-words text-sm font-semibold text-foreground">{item.title}</p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <p className="break-words text-sm font-semibold text-foreground">{item.title}</p>
+                <span
+                  data-testid={`library-version-${item.id}`}
+                  className="tabular-nums inline-flex border border-hairline bg-background px-1.5 py-0.5 font-mono text-[10px] font-semibold text-foreground"
+                >
+                  v{item.versionNumber}
+                </span>
+              </div>
               <p className="tabular-nums mt-0.5 break-all font-mono text-[11px] text-muted-foreground">
                 {item.fileName} · {formatFileSize(item.sizeBytes)}
               </p>
+              {item.replacesDocumentId && item.status !== "ACTIVE" && item.status !== "DELETED" && (
+                <p className="mt-1 inline-flex border border-[#fde68a] bg-[#fffbeb] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#92400e]">
+                  Replaces previous version
+                </p>
+              )}
+              {role === "ADMIN" && item.pendingReplacement && (
+                <div className="mt-1.5" data-testid={`pending-replacement-${item.id}`}>
+                  {item.pendingReplacement.status === "PENDING_VERIFICATION" ? (
+                    <Link
+                      href={`/documents/${item.pendingReplacement.id}/verify`}
+                      className="inline-flex items-center gap-1 border border-[#fde68a] bg-[#fffbeb] px-2 py-0.5 text-[11px] font-semibold text-[#92400e] underline-offset-2 hover:underline"
+                    >
+                      <span>v{item.pendingReplacement.versionNumber} ready for review</span>
+                      <ChevronRight className="h-3 w-3 shrink-0" strokeWidth={2} aria-hidden="true" />
+                    </Link>
+                  ) : (
+                    <span className="inline-flex border border-[#bfdbfe] bg-[#eff6ff] px-2 py-0.5 text-[11px] font-semibold text-[#1e40af]">
+                      v{item.pendingReplacement.versionNumber} processing...
+                    </span>
+                  )}
+                </div>
+              )}
+              {item.previousVersions.length > 0 && (
+                <div className="relative mt-2 inline-block max-w-full" data-doc-version-menu>
+                  <button
+                    type="button"
+                    data-testid={`version-dropdown-trigger-${item.id}`}
+                    aria-label={`Version history for ${item.title}`}
+                    aria-expanded={isVersionMenuOpen}
+                    aria-haspopup="true"
+                    onClick={() => {
+                      setOpenMenuId(null);
+                      setOpenVersionMenuId((current) => (current === item.id ? null : item.id));
+                    }}
+                    className={`cp-control inline-flex min-h-11 cursor-pointer items-center gap-1.5 border px-2.5 py-1 text-xs font-semibold ${
+                      isVersionMenuOpen
+                        ? "border-border bg-[#fef9e7] text-foreground"
+                        : "border-hairline bg-background text-foreground hover:border-border hover:bg-muted"
+                    }`}
+                  >
+                    <History className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                    <span className="tabular-nums">
+                      {item.previousVersions.length === 1
+                        ? "1 previous version"
+                        : `${item.previousVersions.length} previous versions`}
+                    </span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 shrink-0 transition-transform ${
+                        isVersionMenuOpen ? "rotate-180" : ""
+                      }`}
+                      strokeWidth={2}
+                      aria-hidden="true"
+                    />
+                  </button>
+
+                  {isVersionMenuOpen && (
+                    <div
+                      role="region"
+                      data-testid={`version-dropdown-menu-${item.id}`}
+                      aria-label={`Previous versions of ${item.title}`}
+                      className="absolute left-0 z-30 mt-1 w-[min(22rem,calc(100vw-3rem))] border border-border bg-card shadow-vermilion-sm"
+                    >
+                      <div className="border-b border-hairline bg-muted px-3 py-2">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-foreground">
+                          Version history
+                        </p>
+                        <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+                          {item.status === "ACTIVE"
+                            ? `Only the latest version (v${item.versionNumber}) is active for AI answers. Previous versions are read-only and cannot be reactivated.`
+                            : "This SOP is no longer active. Previous versions are read-only and cannot be reactivated."}
+                        </p>
+                      </div>
+                      <ul className="max-h-72 divide-y divide-hairline overflow-y-auto">
+                        {item.status === "ACTIVE" && (
+                          <li
+                            data-testid={`version-history-current-${item.id}`}
+                            className="bg-[#ecfdf5]/60 px-3 py-2.5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <span className="tabular-nums font-mono text-xs font-bold text-[#065f46]">
+                                v{item.versionNumber} · Latest
+                              </span>
+                              <StatusBadge label="ACTIVE" />
+                            </div>
+                            <p className="mt-1 break-all font-mono text-[11px] text-foreground">
+                              {item.fileName}
+                            </p>
+                            <p className="tabular-nums mt-0.5 text-[11px] text-muted-foreground">
+                              Uploaded {formatReadableDate(item.uploadedAt)} by {item.uploaderName}
+                            </p>
+                          </li>
+                        )}
+                        {item.previousVersions.map((prev) => (
+                          <li
+                            key={prev.id}
+                            data-testid={`version-history-item-${prev.id}`}
+                            className="px-3 py-2.5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <span className="tabular-nums font-mono text-xs font-semibold text-foreground">
+                                v{prev.versionNumber}
+                              </span>
+                              <StatusBadge label="SUPERSEDED" tone="neutral" />
+                            </div>
+                            <p className="mt-1 break-all font-mono text-[11px] text-foreground">
+                              {prev.fileName} · {formatFileSize(prev.sizeBytes)}
+                            </p>
+                            <p className="tabular-nums mt-0.5 text-[11px] text-muted-foreground">
+                              Replaced {formatReadableDate(prev.supersededAt)} · Uploaded by {prev.uploaderName}
+                            </p>
+                            <div className="mt-2 flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                disabled={sourceBusyId === prev.id}
+                                aria-label={`Open v${prev.versionNumber} of ${prev.title}`}
+                                onClick={() =>
+                                  void handleSourceAccess(
+                                    { id: prev.id, title: `${prev.title} (v${prev.versionNumber})` },
+                                    "inline",
+                                  )
+                                }
+                                className={buttonClass("secondary", "compact")}
+                              >
+                                <ExternalLink className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                                <span>Open</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={sourceBusyId === prev.id}
+                                aria-label={`Download v${prev.versionNumber} of ${prev.title}`}
+                                onClick={() =>
+                                  void handleSourceAccess(
+                                    { id: prev.id, title: `${prev.title} (v${prev.versionNumber})` },
+                                    "attachment",
+                                  )
+                                }
+                                className={buttonClass("secondary", "compact")}
+                              >
+                                <Download className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                                <span>Download</span>
+                              </button>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           );
         },
@@ -500,8 +669,7 @@ export function LibraryPanel({
                     </p>
                   )}
                   <p>
-                    {item.diagnostics.pageCount}p · {item.diagnostics.chunkCount} chunks ·{" "}
-                    {item.diagnostics.issueCount} issues
+                    {item.diagnostics.pageCount}p · {item.diagnostics.chunkCount} chunks
                   </p>
                   {item.diagnostics.processingErrorCode && (
                     <p className="text-destructive">
@@ -543,7 +711,10 @@ export function LibraryPanel({
                   type="button"
                   aria-label={`Actions for ${item.title}`}
                   aria-expanded={isMenuOpen}
-                  onClick={() => setOpenMenuId((current) => (current === item.id ? null : item.id))}
+                  onClick={() => {
+                    setOpenVersionMenuId(null);
+                    setOpenMenuId((current) => (current === item.id ? null : item.id));
+                  }}
                   className={`cp-control flex h-11 w-11 cursor-pointer items-center justify-center border ${
                     isMenuOpen
                       ? "border-border bg-[#fef9e7] text-foreground"
@@ -656,6 +827,7 @@ export function LibraryPanel({
     [
       role,
       openMenuId,
+      openVersionMenuId,
       confirmDeleteId,
       sourceBusyId,
       deleteBusyId,
