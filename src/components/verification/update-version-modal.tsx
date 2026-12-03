@@ -66,6 +66,11 @@ export function UpdateVersionModal({
   const fileInput = useRef<HTMLInputElement | null>(null);
   const attempt = useRef<UploadAttempt | null>(null);
   const activeOperation = useRef<AbortController | null>(null);
+  const onUploadedRef = useRef(onUploaded);
+
+  useEffect(() => {
+    onUploadedRef.current = onUploaded;
+  }, [onUploaded]);
 
   const {
     register,
@@ -76,31 +81,37 @@ export function UpdateVersionModal({
   const busy = phase !== null;
 
   useEffect(() => {
+    return () => {
+      activeOperation.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !busy) onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
-      activeOperation.current?.abort();
     };
   }, [busy, onClose]);
 
+  const pollingDocId =
+    uploadedDoc &&
+    uploadedDoc.uploadStatus === "ACCEPTED" &&
+    (uploadedDoc.status === "UPLOADED" || uploadedDoc.status === "PROCESSING")
+      ? uploadedDoc.id
+      : null;
+
   useEffect(() => {
-    if (
-      !uploadedDoc ||
-      uploadedDoc.uploadStatus !== "ACCEPTED" ||
-      (uploadedDoc.status !== "UPLOADED" && uploadedDoc.status !== "PROCESSING")
-    ) {
-      return;
-    }
+    if (!pollingDocId) return;
     const controller = new AbortController();
     const timer = setInterval(() => {
-      void readUpload(uploadedDoc.id, controller.signal)
+      void readUpload(pollingDocId, controller.signal)
         .then((response) => {
           if (controller.signal.aborted) return;
           setUploadedDoc(response.document);
-          onUploaded(response.document);
+          onUploadedRef.current(response.document);
         })
         .catch(() => undefined);
     }, 2000);
@@ -108,7 +119,7 @@ export function UpdateVersionModal({
       clearInterval(timer);
       controller.abort();
     };
-  }, [uploadedDoc, onUploaded]);
+  }, [pollingDocId]);
 
   function applySavedDocument(nextDocument: DocumentUploadDto) {
     setUploadedDoc(nextDocument);

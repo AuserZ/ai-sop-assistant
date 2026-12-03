@@ -375,6 +375,15 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
     [],
   );
 
+  const handleCloseUpdateModal = useCallback(() => {
+    setUpdateModalOpen(false);
+    setRefreshTick((tick) => tick + 1);
+  }, []);
+
+  const handleVersionUploaded = useCallback(() => {
+    setRefreshTick((tick) => tick + 1);
+  }, []);
+
   function handleReprocess() {
     if (!review) return;
     void runAction(async (signal) => {
@@ -1106,13 +1115,8 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
             title: doc.title,
             versionNumber: doc.versionNumber,
           }}
-          onClose={() => {
-            setUpdateModalOpen(false);
-            setRefreshTick((tick) => tick + 1);
-          }}
-          onUploaded={() => {
-            setRefreshTick((tick) => tick + 1);
-          }}
+          onClose={handleCloseUpdateModal}
+          onUploaded={handleVersionUploaded}
         />
       )}
     </AppShell>
