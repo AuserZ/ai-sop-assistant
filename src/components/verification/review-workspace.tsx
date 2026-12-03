@@ -55,12 +55,6 @@ function HighlightedText({ text, query }: { text: string; query: string }) {
   );
 }
 
-function severityLabel(severity: "info" | "warning" | "error"): string {
-  if (severity === "error") return "Error";
-  if (severity === "warning") return "Warning";
-  return "Info";
-}
-
 export function ReviewWorkspace({ documentId }: { documentId: string }) {
   const [access, setAccess] = useState<AccessState>({ kind: "loading" });
   const [review, setReview] = useState<DocumentReviewDto | null>(null);
@@ -73,7 +67,6 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [explicitConfirmation, setExplicitConfirmation] = useState(false);
   const [notes, setNotes] = useState("");
-  const [selectedIssueIds, setSelectedIssueIds] = useState<string[]>([]);
   const [refreshTick, setRefreshTick] = useState(0);
   const activeAction = useRef<AbortController | null>(null);
 
@@ -86,10 +79,6 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
       if (signal.aborted) return;
       setReview(loaded);
       setLoadError(null);
-      setSelectedIssueIds((current) => {
-        const validIds = new Set(loaded.issues.filter((issue) => !issue.resolvedAt).map((issue) => issue.id));
-        return current.filter((id) => validIds.has(id));
-      });
     },
     [documentId],
   );
@@ -214,12 +203,6 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
     }
   }
 
-  function toggleIssue(issueId: string) {
-    setSelectedIssueIds((current) =>
-      current.includes(issueId) ? current.filter((entry) => entry !== issueId) : [...current, issueId],
-    );
-  }
-
   function handleDecision(decision: "APPROVE" | "REJECT") {
     if (!review) return;
     if (!explicitConfirmation) {
@@ -246,7 +229,6 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
       expectedAttemptId: review.document.processedAttemptId,
       explicitConfirmation: true as const,
       notes: notes.trim() || undefined,
-      resolvedIssueIds: selectedIssueIds.length > 0 ? selectedIssueIds : undefined,
     };
     void runAction(async (signal) => {
       const updated = await submitVerificationDecision(review.document.id, payload, signal);
@@ -254,7 +236,6 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
       setReview(updated);
       setExplicitConfirmation(false);
       setNotes("");
-      setSelectedIssueIds([]);
       setActionNotice(
         decision === "APPROVE"
           ? "SOP verified and activated for retrieval."
@@ -275,7 +256,6 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
       setReview(updated);
       setExplicitConfirmation(false);
       setNotes("");
-      setSelectedIssueIds([]);
       setActionNotice("Document queued for reprocessing. Renewed verification will be required.");
     });
   }
@@ -392,7 +372,7 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
     );
   }
 
-  const { document: doc, pages, chunks, issues, verificationHistory } = review;
+  const { document: doc, pages, chunks, verificationHistory } = review;
   const activePageRecord =
     filteredPages.find((page) => page.pageIndex === selectedPage) ?? filteredPages[0] ?? null;
 
@@ -500,68 +480,6 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
                 <p>
                   OCR confidence is not proof of accuracy. Verify all digits, units, conditions, and tables against the preview.
                 </p>
-              </div>
-            )}
-
-            {issues.length > 0 && (
-              <div
-                className="space-y-3 rounded-[var(--radius-md)] border border-[#e2e8f0] bg-[#f8fafc] p-4"
-                aria-label="Verification issues"
-              >
-                <h2 className="tabular-nums text-sm font-semibold text-[#0f172a]">
-                  Flagged review items ({issues.length})
-                </h2>
-                <ul className="space-y-2.5">
-                  {issues.map((issue) => {
-                    const checked = Boolean(issue.resolvedAt) || selectedIssueIds.includes(issue.id);
-                    return (
-                      <li key={issue.id} className="flex items-start gap-2.5 text-sm">
-                        <input
-                          id={`issue-${issue.id}`}
-                          type="checkbox"
-                          className="mt-1 h-5 w-5 shrink-0 accent-primary"
-                          checked={checked}
-                          disabled={Boolean(issue.resolvedAt) || doc.status !== "PENDING_VERIFICATION" || busy}
-                          onChange={() => toggleIssue(issue.id)}
-                        />
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <StatusBadge
-                              label={severityLabel(issue.severity)}
-                              tone={
-                                issue.severity === "error"
-                                  ? "danger"
-                                  : issue.severity === "warning"
-                                    ? "pending"
-                                    : "processing"
-                              }
-                            />
-                            <span className="font-mono text-xs text-[#475569]">{issue.issueCode}</span>
-                            {issue.pageIndex !== null && (
-                              <button
-                                type="button"
-                                className="cp-instant inline-flex min-h-11 cursor-pointer items-center px-2 font-mono text-xs font-semibold text-primary underline underline-offset-4 hover:text-[#4338ca] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                                onClick={() => {
-                                  setSearchQuery("");
-                                  setSelectedPage(issue.pageIndex!);
-                                  setActiveTab("pages");
-                                }}
-                              >
-                                Page {issue.pageIndex}
-                              </button>
-                            )}
-                            {issue.resolvedAt && (
-                              <StatusBadge label="Reviewed" tone="active" />
-                            )}
-                          </div>
-                          <label htmlFor={`issue-${issue.id}`} className="block break-words text-xs text-[#475569]">
-                            {issue.summary}
-                          </label>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
               </div>
             )}
 
@@ -717,8 +635,7 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
                         </span>
                       </div>
                       <p className="tabular-nums text-xs text-[#475569]">
-                        Reviewer: {entry.reviewerName} · Pipeline: {entry.pipelineVersion} · Issues:{" "}
-                        {entry.issueSummary.total} total ({entry.issueSummary.resolved} resolved)
+                        Reviewer: {entry.reviewerName} · Pipeline: {entry.pipelineVersion}
                       </p>
                       {entry.notes && <p className="break-words text-sm text-[#0f172a]">{entry.notes}</p>}
                     </article>

@@ -11,13 +11,25 @@ const sha = "a".repeat(64);
 
 describe("S06/ADR17 verification contracts, highlighting and safe error mapping", () => {
   it("validates strict approve/reject/reprocess inputs and enforces explicit confirmation and rejection notes", () => {
-    const validApprove = {
+    const validApproveWithoutIssues = {
       decision: "APPROVE" as const,
       expectedSha256: sha,
       expectedJobId: randomUUID(),
       expectedPipelineVersion: "document-ingestion-v1",
       expectedAttemptId: randomUUID(),
       explicitConfirmation: true as const,
+    };
+    expect(verifyDocumentInput.safeParse(validApproveWithoutIssues).success).toBe(true);
+    expect(
+      verifyDocumentInput.safeParse({
+        ...validApproveWithoutIssues,
+        decision: "REJECT",
+        notes: "Digit mismatch on page 2 pressure limit.",
+      }).success,
+    ).toBe(true);
+
+    const validApprove = {
+      ...validApproveWithoutIssues,
       resolvedIssueIds: [randomUUID()],
     };
     expect(verifyDocumentInput.safeParse(validApprove).success).toBe(true);

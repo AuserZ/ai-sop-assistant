@@ -40,6 +40,7 @@ Default execution order is S01–S16. Each sprint depends on the VERIFIED predec
 | S16 | Approval-gated deployment and rollback capability | 4 | ADR 09/14; PRD sections 14/16 | IMPLEMENTED (rehearsal/owners) | [S16.md](docs/verification/S16.md) |
 | S17 | Multi-conversation history (list, reopen, search, rename, soft-archive) | 5 (P1, user-authorized 28 Nov 2026) | C7; ADR 18/20 | IMPLEMENTED (CI/DB/E2E pending) | [S17.md](docs/verification/S17.md) |
 | S18 | Hide SOP Drafting menu and add Admin-only Chat Log (`/chat-log`, search, filter, expand, CSV export) | 5 (Enhancement, user-authorized 2 Dec 2026) | ENH-NAV-1/2, ENH-CL-1–8; U4, ADR 18/20 | IMPLEMENTED (CI/Security pending) | [S18.md](docs/verification/S18.md) |
+| S19 | Remove Flagged review items panel and orphaned issue-count copy from verification/document UI | 5 (Enhancement, user-authorized 3 Dec 2026) | ENH-VER-1–4; D3, U4, ADR 17 | IMPLEMENTED (E2E/CI/Security pending) | [S19.md](docs/verification/S19.md) |
 
 ## Definition of done — applies to every sprint
 
@@ -280,6 +281,21 @@ Verify after development:
 - [ ] Admin sees prompts from all users (newest-first) with accurate summary counts, working search (`question`/`name`/`email`), result tabs (`All`/`Answered`/`No SOP found`), expandable `ANSWER GIVEN` + citation provenance, and keyset `Load more` pagination.
 - [ ] `Export CSV` downloads a formula-injection-neutralized RFC 4180 CSV (`X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`) and writes a redacted `chat_log.exported` audit event without prompt/answer/query content.
 - [ ] Pass 1 QA, PostgreSQL integration (`test:db`), Playwright E2E (`test:browser`), independent Security review, and hosted CI pass; PRD Section 16 chat privacy/retention approval remains tracked before production real-data rollout.
+
+### S19 — remove Flagged review items panel from verification UI
+**Status:** `IMPLEMENTED` (explicitly requested by user on 3 December 2026; local `check:prd`, `lint`, `typecheck`, `npm test` 31/31 files / 208/208 tests, `next build --webpack`, and Pass 1 Independent QA **PASS** 4/4 closed in [S19.md](docs/verification/S19.md); live `test:db`, Playwright `test:browser`, hosted CI, Security review, and Pass 2 QA pending before `VERIFIED`). **Depends on:** `S06`, `S07`. **Spec:** [verification-remove-flagged-items-prd.md](docs/verification-remove-flagged-items-prd.md). **Mapping:** `ENH-VER-1`–`ENH-VER-4`, preserving `D3`, `U4`, `ADR 17`.
+
+Development scope:
+- **Verification workspace (`ENH-VER-1`, `ENH-VER-3`):** Remove the `Flagged review items` container (`aria-label="Verification issues"`), issue checkboxes, severity badges, issue codes, and dead client state (`selectedIssueIds`, `toggleIssue`, `severityLabel`, `resolvedIssueIds` submission) from `src/components/verification/review-workspace.tsx`. Preserve PDF/DOCX derivative preview, OCR warning banner, inline numeric/unit & search highlights, explicit confirmation, rejection notes, and Admin approval/rejection/reprocess controls.
+- **Document UI copy (`ENH-VER-2`):** Remove orphaned issue-count labels from the Audit history tab (`Issues: X total (Y resolved)`), `src/components/documents/library-panel.tsx` (`X issues`), and `src/components/documents/upload-panel.tsx` (`X review notes`).
+- **Zero migration & backward compatibility (`ENH-VER-4`):** Keep `app.sop_verification_issues`, `app.sop_verification_records.issue_summary`, ingestion extraction, deletion cleanup, and backend API DTOs/optional `resolvedIssueIds` intact.
+- **Tests:** Update `tests/unit/verification.test.ts` (verify `APPROVE`/`REJECT` contract without `resolvedIssueIds`, backward compatibility with `resolvedIssueIds`, and `splitReviewHighlights`) and `tests/e2e/verification.spec.ts` (align modal upload selectors, assert zero `Flagged review items` / `Verification issues` / `input[id^='issue-']` nodes on rich DOCX, verify cleaned upload/audit/library copy, and confirm DOCX extracted-page/quantity-highlight inspection, approval to `ACTIVE`, and Staff `403` denial).
+
+Verify after development:
+- [ ] Rich DOCX and PDF documents on `/documents/[id]/verify` render zero `Flagged review items` panels, `Verification issues` containers, or `input[id^='issue-']` checkboxes.
+- [ ] Audit history, SOP Library diagnostics, and Upload status summary show clean page/chunk metadata without orphaned issue/review-note counts.
+- [ ] Admin can still preview PDF/DOCX derivatives, search/highlight extracted text, reject with notes, reprocess, and explicitly confirm/approve to `ACTIVE`; Staff/anonymous requests remain denied (`403`/`401`).
+- [ ] `check:prd`, `lint`, `typecheck`, `npm test`, `next build --webpack`, Pass 1 QA, and available live verification checks pass with both protected PRDs unchanged.
 
 ## Requirement map
 

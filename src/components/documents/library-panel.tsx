@@ -500,8 +500,7 @@ export function LibraryPanel({
                     </p>
                   )}
                   <p>
-                    {item.diagnostics.pageCount}p · {item.diagnostics.chunkCount} chunks ·{" "}
-                    {item.diagnostics.issueCount} issues
+                    {item.diagnostics.pageCount}p · {item.diagnostics.chunkCount} chunks
                   </p>
                   {item.diagnostics.processingErrorCode && (
                     <p className="text-destructive">

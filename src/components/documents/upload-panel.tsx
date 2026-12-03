@@ -456,8 +456,7 @@ export function UploadPanel() {
                         document.status === "REJECTED") &&
                         document.summary && (
                           <p className="tabular-nums font-mono text-xs text-muted-foreground">
-                            {document.summary.pageCount} pages · {document.summary.chunkCount} chunks ·{" "}
-                            {document.summary.issueCount} review notes
+                            {document.summary.pageCount} pages · {document.summary.chunkCount} chunks
                             {document.summary.hasPreview ? " · PDF preview ready" : ""}
                           </p>
                         )}
