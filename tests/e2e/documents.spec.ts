@@ -24,7 +24,18 @@ async function openUpload(page: Page) {
   return openUploadDialog(page);
 }
 async function noOverflow(page: Page) {
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  const overflow = await page.evaluate(() => {
+    const root = document.documentElement;
+    const widest = [...document.body.querySelectorAll("*")]
+      .map((element) => ({ element, right: element.getBoundingClientRect().right }))
+      .filter(({ element, right }) => right > root.clientWidth && getComputedStyle(element).position !== "fixed")
+      .sort((left, right) => right.right - left.right)[0];
+    return {
+      overflows: root.scrollWidth > root.clientWidth,
+      widestElement: widest ? `${widest.element.tagName}.${widest.element.className}` : null,
+    };
+  });
+  expect(overflow, `horizontal overflow caused by ${overflow.widestElement}`).toMatchObject({ overflows: false });
 }
 
 test("D2 Admin direct PDF upload seals one private original and queues an ingestion job", async ({ page }) => {

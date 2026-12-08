@@ -423,7 +423,7 @@ export function LibraryPanel({
           return (
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
-                <p className="break-words text-sm font-semibold text-foreground">{item.title}</p>
+                <p className="min-w-0 max-w-full wrap-anywhere text-sm font-semibold text-foreground">{item.title}</p>
                 <span
                   data-testid={`library-version-${item.id}`}
                   className="tabular-nums inline-flex border border-hairline bg-background px-1.5 py-0.5 font-mono text-[10px] font-semibold text-foreground"

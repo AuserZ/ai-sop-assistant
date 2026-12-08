@@ -9,10 +9,10 @@ export const adminPrimaryMenus = ["Chat", "SOP Documents", "User Management", "C
 const navigationCountBadgeSuffix = /\d+$/;
 
 export async function primaryNavigationLabels(page: Page): Promise<string[]> {
-  const labels = await page
-    .getByRole("navigation", { name: "Primary" })
-    .getByRole("link")
-    .allTextContents();
+  // Pages render a signed-out/loading card before the app shell, so wait for the menu itself.
+  const links = page.getByRole("navigation", { name: "Primary" }).getByRole("link");
+  await expect(links.first()).toBeVisible();
+  const labels = await links.allTextContents();
   return labels.map((label) => label.replace(navigationCountBadgeSuffix, "").trim());
 }
 
@@ -49,9 +49,13 @@ export async function submitUploadInDialog(
     buffer: upload.bytes,
   });
   await dialog.getByRole("button", { name: "Upload", exact: true }).click();
-  await expect(dialog.getByRole("heading", { name: "Upload saved", exact: true })).toBeVisible({
-    timeout: savedTimeoutMs,
-  });
+  const savedHeading = dialog.getByRole("heading", { name: "Upload saved", exact: true });
+  try {
+    await expect(savedHeading).toBeVisible({ timeout: savedTimeoutMs });
+  } catch (failure) {
+    const dialogText = await dialog.innerText({ timeout: 1_000 }).catch(() => "<dialog not present>");
+    throw new Error(`Upload dialog never showed "Upload saved". Dialog text: ${dialogText}`, { cause: failure });
+  }
   const documentId = new URL(page.url()).searchParams.get("document");
   expect(z.uuid().safeParse(documentId).success).toBe(true);
   return documentId!;
