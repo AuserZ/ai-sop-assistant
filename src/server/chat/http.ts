@@ -90,7 +90,7 @@ export async function handlePostChatMessage(
     const body = await readBoundedJsonBody(
       request,
       sendChatMessageInput,
-      chatApiBounds.maximumBodyBytes,
+      chatApiBounds.maximumMessageBodyBytes,
     );
     const created = await createChatTurn(account, body, { database });
 

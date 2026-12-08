@@ -13,8 +13,21 @@ export { noEvidenceFallbackMessage };
 
 export const chatWireVersion = 1 as const;
 
+export const chatReferenceBounds = {
+  maximumFileBytes: 5 * 1024 * 1024,
+  maximumMultipartOverheadBytes: 16_384,
+  maximumTextChars: retrievalDefaults.maxReferenceTextChars,
+  maximumFileNameChars: 200,
+  maximumPdfPages: 30,
+} as const;
+
+export const chatReferenceFileKinds = ["pdf", "docx", "txt", "md"] as const;
+
+export type ChatReferenceFileKind = (typeof chatReferenceFileKinds)[number];
+
 export const chatApiBounds = {
   maximumBodyBytes: 16_384,
+  maximumMessageBodyBytes: 65_536,
   maximumConversationTitleChars: 120,
   maximumConversationSearchChars: 100,
   maximumConversationCursorChars: 256,
@@ -28,19 +41,39 @@ export const chatRateLimits = {
   stream: { maximum: 60, windowSeconds: 60 },
   read: { maximum: 120, windowSeconds: 60 },
   mutate: { maximum: 60, windowSeconds: 60 },
+  attach: { maximum: 10, windowSeconds: 60 },
 } as const;
+
+export const chatControlCharacterPattern = /[\u0000-\u001f\u007f]/;
+
+export const chatReferenceAttachmentSchema = z
+  .object({
+    fileName: z
+      .string()
+      .trim()
+      .min(1)
+      .max(chatReferenceBounds.maximumFileNameChars)
+      .refine((value) => !chatControlCharacterPattern.test(value)),
+    text: z.string().trim().min(1).max(chatReferenceBounds.maximumTextChars),
+  })
+  .strict();
+
+export type ChatReferenceAttachment = z.infer<typeof chatReferenceAttachmentSchema>;
+
+export type ChatReferenceExtractionResult = ChatReferenceAttachment & {
+  truncated: boolean;
+};
 
 export const sendChatMessageInput = z
   .object({
     conversationId: z.uuid().optional(),
     requestKey: z.uuid(),
     question: z.string().trim().min(1).max(retrievalDefaults.maxQuestionChars),
+    reference: chatReferenceAttachmentSchema.optional(),
   })
   .strict();
 
 export type SendChatMessageInput = z.infer<typeof sendChatMessageInput>;
-
-export const chatControlCharacterPattern = /[\u0000-\u001f\u007f]/;
 
 export const renameChatConversationInput = z
   .object({
@@ -266,6 +299,7 @@ export type ChatMessageDto = {
   requestKey: string;
   jobId: string | null;
   validationStatus: "USER_INPUT" | "PASSED" | "NO_EVIDENCE";
+  referenceFileName: string | null;
   isProcedural: boolean;
   sources: ChatHistoricalSourceDto[];
   timings: z.infer<typeof answerStageTimingsSchema> | null;

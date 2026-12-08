@@ -608,3 +608,32 @@ export async function extractDocumentContent(input: {
 
   throw new IngestionStageError("UNSUPPORTED_DOCUMENT_MIME", false, 422);
 }
+
+/** Native text layer only (no OCR); used for transient chat reference attachments, never for SOP evidence. */
+export async function extractPdfNativeText(
+  bytes: Buffer,
+  options: { maximumPages: number; fetchImpl?: typeof fetch; env?: Environment; signal?: AbortSignal },
+): Promise<string> {
+  if (!isPdfHeader(bytes)) throw new IngestionStageError("PDF_INSPECT_INVALID", false, 422);
+  const response = await fetchWorkerResponse(
+    `${conversionWorkerUrl(options.env)}/pdf/inspect-and-extract`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/pdf", "X-Max-Pages": String(options.maximumPages) },
+      body: new Uint8Array(bytes),
+    },
+    ingestionLimits.pdfInspectTimeoutMilliseconds,
+    "PDF_INSPECT",
+    options.fetchImpl ?? fetch,
+    options.signal,
+  );
+  const inspected = pdfInspectResponseSchema.safeParse(await response.json().catch(() => null));
+  if (!inspected.success || inspected.data.pageCount > options.maximumPages) {
+    throw new IngestionStageError("PDF_INSPECT_INVALID", false, 422);
+  }
+  return [...inspected.data.pages]
+    .sort((left, right) => left.pageIndex - right.pageIndex)
+    .map((page) => normalizeExtractedText(page.nativeText))
+    .filter((text) => text.length > 0)
+    .join("\n\n");
+}

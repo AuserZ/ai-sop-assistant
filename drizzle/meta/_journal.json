@@ -71,6 +71,13 @@
       "when": 1796265000000,
       "tag": "0009_document_versioning",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796700000000,
+      "tag": "0010_chat_reference_attachment",
+      "breakpoints": true
     }
   ]
 }

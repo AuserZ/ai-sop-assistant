@@ -85,9 +85,9 @@ function buildSseFrame(id: string, event: string, data: Record<string, unknown>)
 describe("S16 immutable release manifest and rollback compatibility (ADR 09/14)", () => {
   it("collects real repo migrations, managed workflows, and tracked config digests", () => {
     const artifacts = collectRepoArtifacts(process.cwd());
-    expect(artifacts.migrations.headTag).toBe("0009_document_versioning");
-    expect(artifacts.migrations.count).toBe(10);
-    expect(artifacts.migrations.entries).toHaveLength(10);
+    expect(artifacts.migrations.headTag).toBe("0010_chat_reference_attachment");
+    expect(artifacts.migrations.count).toBe(11);
+    expect(artifacts.migrations.entries).toHaveLength(11);
     expect(artifacts.workflows.map((wf: { id: string }) => wf.id)).toEqual([
       "sop-s03-probe-v1",
       "sop-s05-ingestion-v1",

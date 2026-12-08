@@ -42,6 +42,7 @@ Default execution order is S01–S16. Each sprint depends on the VERIFIED predec
 | S18 | Hide SOP Drafting menu and add Admin-only Chat Log (`/chat-log`, search, filter, expand, CSV export) | 5 (Enhancement, user-authorized 2 Dec 2026) | ENH-NAV-1/2, ENH-CL-1–8; U4, ADR 18/20 | IMPLEMENTED (CI/Security pending) | [S18.md](docs/verification/S18.md) |
 | S19 | Remove Flagged review items panel and orphaned issue-count copy from verification/document UI | 5 (Enhancement, user-authorized 3 Dec 2026) | ENH-VER-1–4; D3, U4, ADR 17 | IMPLEMENTED (E2E/CI/Security pending) | [S19.md](docs/verification/S19.md) |
 | S20 | SOP document versioning and replacement (`Update SOP` + read-only previous-version dropdown) | 5 (P1 `D6`, user-authorized 3 Dec 2026) | D6, D6-1–D6-6; D1–D5, C2, U4, ADR 17 | IMPLEMENTED (DB/E2E/CI/Security pending) | [S20.md](docs/verification/S20.md) |
+| S21 | Chat reference attachment (file shapes the SOP search query only; answers stay ACTIVE-SOP-grounded) | 5 (Enhancement, user-authorized 8 Dec 2026) | ENH-CHAT-REF-1–5; C2–C5, ADR 10/12/23 | IMPLEMENTED (DB/E2E/QA/CI/Security pending) | [S21.md](docs/verification/S21.md) |
 
 ## Definition of done — applies to every sprint
 
@@ -313,6 +314,9 @@ Verify after development:
 - [ ] Both Admin and Staff see a single row for the SOP with a read-only version dropdown showing v2 (Active · Latest) and v1 (Previous) with Open/Download and no control or API/DB path to switch back to v1.
 - [ ] Staff/anonymous replacement uploads return `403`/`401`; concurrent in-flight replacements return `409`; deleting the active latest version never reactivates any `SUPERSEDED` version and blocks Staff access to its history.
 - [ ] `check:prd`, `lint`, `typecheck`, `npm test`, `next build --webpack`, Pass 1 QA, and available live DB/browser checks pass with both protected PRDs unchanged.
+
+### S21 — chat reference attachment (question context only)
+**Status:** `IMPLEMENTED` (user-authorized 8 Dec 2026, option "Upload as question context"; local checks PASS; `test:db`, E2E, QA, Security and hosted CI pending). **Mapping:** `ENH-CHAT-REF-1`–`5`, preserving `C2`–`C5`. Details and open gates (company approval for sending attachment text to OpenAI, retention) in [S21.md](docs/verification/S21.md).
 
 ## Requirement map
 

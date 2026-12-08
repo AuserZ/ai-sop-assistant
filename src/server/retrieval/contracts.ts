@@ -13,6 +13,8 @@ export const retrievalDefaults = {
   maxRerankCandidates: 30,
   maxQuestionChars: 2_000,
   maxHistoryTurnChars: 1_000,
+  maxReferenceTextChars: 8_000,
+  maxReferenceAnchorTokens: 10,
   maxRewriteOutputChars: 500,
   maxKeywordTokens: 24,
   rerankTimeoutMilliseconds: 15_000,
@@ -74,6 +76,7 @@ export const retrievalRequestSchema = z
   .object({
     question: z.string().trim().min(1).max(retrievalDefaults.maxQuestionChars),
     history: z.array(conversationTurnSchema).max(50).optional().default([]),
+    referenceText: z.string().trim().min(1).max(retrievalDefaults.maxReferenceTextChars).optional(),
     parameters: retrievalParametersSchema.partial().optional(),
   })
   .strict();
@@ -177,6 +180,7 @@ export type RetrievalMetadata = {
   rewriteModel: string | null;
   rewrittenFromHistory: boolean;
   historyTurnsUsed: number;
+  usedReferenceAttachment: boolean;
   semanticCandidateCount: number;
   keywordCandidateCount: number;
   fusedCandidateCount: number;

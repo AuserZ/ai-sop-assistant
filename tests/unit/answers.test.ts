@@ -78,6 +78,7 @@ function makeRetrievalMeta(): RetrievalMetadata {
     rewriteModel: null,
     rewrittenFromHistory: false,
     historyTurnsUsed: 0,
+    usedReferenceAttachment: false,
     semanticCandidateCount: 1,
     keywordCandidateCount: 1,
     fusedCandidateCount: 1,

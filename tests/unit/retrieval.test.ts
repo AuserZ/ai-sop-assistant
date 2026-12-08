@@ -560,6 +560,7 @@ describe("S09 bounded follow-up query rewriting and prompt-injection neutralizat
       standaloneQuery: "What is SOP-101?",
       rewrittenFromHistory: false,
       historyTurnsUsed: 0,
+      usedReferenceAttachment: false,
       rewriteModel: null,
     });
     expect(fetchSpy).not.toHaveBeenCalled();

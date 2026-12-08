@@ -360,8 +360,10 @@ describe("S20/D6 SOP document versioning, atomic replacement switchover, and no-
     expect(supersededAudit?.outcome).toBe("superseded");
 
     // 6. Both RAG SQL branches return ONLY v2 and completely exclude SUPERSEDED v1.
+    // The hyphenated tag tokenizes to `s20 | <uuid>v1only` (OR), so ACTIVE v2 legitimately matches `s20`.
     const v1KeywordHits = await searchKeywordActiveChunks(`${tag}V1ONLY`, { database });
-    expect(v1KeywordHits).toHaveLength(0);
+    expect(v1KeywordHits.some((hit) => hit.documentId === v1Doc.id)).toBe(false);
+    expect(v1KeywordHits.some((hit) => hit.text.includes(`${tag}V1ONLY`))).toBe(false);
     const v2KeywordHits = await searchKeywordActiveChunks(`${tag}V2LATEST`, { database });
     expect(v2KeywordHits.some((hit) => hit.documentId === v2Doc.id)).toBe(true);
     expect(v2KeywordHits.some((hit) => hit.documentId === v1Doc.id)).toBe(false);

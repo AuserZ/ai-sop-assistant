@@ -426,6 +426,8 @@ export const chatMessages = appSchema.table("chat_messages", {
   jobId: uuid("job_id").references((): AnyPgColumn => workflowJobs.id, { onDelete: "set null" }),
   validationStatus: text("validation_status").$type<"USER_INPUT" | "PASSED" | "NO_EVIDENCE">().notNull(),
   isProcedural: boolean("is_procedural").default(false).notNull(),
+  referenceFileName: text("reference_file_name"),
+  referenceText: text("reference_text"),
   timings: jsonb().$type<ChatTurnTimings | null>(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
@@ -434,6 +436,7 @@ export const chatMessages = appSchema.table("chat_messages", {
   check("chat_messages_role", sql`${table.role} in ('user','assistant')`),
   check("chat_messages_content_nonempty", sql`length(btrim(${table.content})) > 0`),
   check("chat_messages_validation_status", sql`(${table.role} = 'user' and ${table.validationStatus} = 'USER_INPUT' and ${table.isProcedural} = false) or (${table.role} = 'assistant' and ${table.validationStatus} in ('PASSED','NO_EVIDENCE'))`),
+  check("chat_messages_reference_user_only", sql`(${table.referenceFileName} is null and ${table.referenceText} is null) or (${table.role} = 'user' and length(btrim(${table.referenceFileName})) between 1 and 200 and length(btrim(${table.referenceText})) between 1 and 8000)`),
   check("chat_messages_no_evidence_exact", sql`${table.validationStatus} <> 'NO_EVIDENCE' or (${table.content} = 'No SOP found for this question' and ${table.isProcedural} = false)`),
 ]);
 
