@@ -2,6 +2,15 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
+import {
+  adminPrimaryMenus,
+  openDocumentActions,
+  openUploadDialog,
+  primaryNavigationLabels,
+  primaryNavigationLink,
+  staffPrimaryMenus,
+  submitUploadInDialog,
+} from "./ui-helpers";
 
 const rawFixture = z
   .object({
@@ -75,11 +84,7 @@ async function assertMobileConstraints(page: Page, expectedMenus: string[]) {
     ),
   ).toBe(true);
 
-  const visibleNavLinks = await page
-    .getByRole("navigation", { name: "Primary" })
-    .getByRole("link")
-    .allTextContents();
-  expect(visibleNavLinks).toEqual(expectedMenus);
+  expect(await primaryNavigationLabels(page)).toEqual(expectedMenus);
 
   for (const navLink of await page
     .getByRole("navigation", { name: "Primary" })
@@ -97,7 +102,7 @@ async function assertMobileConstraints(page: Page, expectedMenus: string[]) {
   }
 }
 
-test("S13 Phase 3 integrated desktop and mobile experience: 3-menu shell, invite/accept, upload->verify->activate, Staff find/download/chat/citations, delete & deactivation", async ({
+test("S13 Phase 3 integrated desktop and mobile experience: role-scoped menu shell, invite/accept, upload->verify->activate, Staff find/download/chat/citations, delete & deactivation", async ({
   browser,
   page,
 }) => {
@@ -116,20 +121,16 @@ test("S13 Phase 3 integrated desktop and mobile experience: 3-menu shell, invite
 
   await page.setViewportSize({ width: 1280, height: 800 });
 
-  // 1. Admin signs in via UI and sees strictly 3 menus on desktop.
+  // 1. Admin signs in via UI and sees exactly the Admin menus on desktop (S18 adds Chat Log; SOP Drafting hidden).
   await signInViaUi(page, fixture.admin.email);
-  const adminDesktopMenus = await page
-    .getByRole("navigation", { name: "Primary" })
-    .getByRole("link")
-    .allTextContents();
-  expect(adminDesktopMenus).toEqual(["Chat", "List Document SOP", "User Management"]);
+  expect(await primaryNavigationLabels(page)).toEqual(adminPrimaryMenus);
 
   // Verify keyboard Tab moves focus cleanly onto visible interactive controls.
   await page.keyboard.press("Tab");
   expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("BUTTON");
 
   // 2. Admin navigates to User Management, verifies invitation UI and accept-invitation UI (including XSS-safe name input).
-  await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "User Management", exact: true }).click();
+  await primaryNavigationLink(page, "User Management").click();
   await expect(page).toHaveURL(new URL("/users", fixture.baseURL).href);
   await expect(page.getByRole("heading", { level: 1, name: "User Management" })).toBeVisible();
 
@@ -146,9 +147,12 @@ test("S13 Phase 3 integrated desktop and mobile experience: 3-menu shell, invite
       }),
     });
   });
-  await page.getByLabel("Email address", { exact: true }).fill(syntheticInviteEmail);
-  await page.getByLabel("Role", { exact: true }).selectOption("STAFF");
-  await page.getByRole("button", { name: "Send invitation", exact: true }).click();
+  await page.getByRole("button", { name: "Add user", exact: true }).click();
+  const addUserDialog = page.getByRole("dialog", { name: "Add user" });
+  await addUserDialog.getByLabel("Email", { exact: true }).fill(syntheticInviteEmail);
+  await addUserDialog.getByRole("radio", { name: /^Staff/ }).click();
+  await addUserDialog.getByRole("button", { name: "Send invite", exact: true }).click();
+  await expect(addUserDialog).toHaveCount(0);
   await expect(page.getByTestId("invite-status")).toHaveText(
     `Invitation sent to ${syntheticInviteEmail} (Staff).`,
   );
@@ -186,27 +190,16 @@ test("S13 Phase 3 integrated desktop and mobile experience: 3-menu shell, invite
     await inviteContext.close();
   }
 
-  // 3. Admin navigates to List Document SOP, uploads a synthetic PDF with XSS-like title, reviews in desktop & stacked mobile, and activates.
-  await page
-    .getByRole("navigation", { name: "Primary" })
-    .getByRole("link", { name: "List Document SOP", exact: true })
-    .click();
+  // 3. Admin navigates to SOP Documents, uploads a synthetic PDF with XSS-like title, reviews in desktop & stacked mobile, and activates.
+  await primaryNavigationLink(page, "SOP Documents").click();
   await expect(page).toHaveURL(new URL("/documents", fixture.baseURL).href);
-  await expect(page.getByRole("heading", { name: "Upload SOP", exact: true })).toBeVisible();
-
-  await page.getByLabel("SOP title", { exact: true }).fill(xssTitle);
-  await page.getByLabel("SOP file", { exact: true }).setInputFiles({
-    name: "s13-pump-isolation.pdf",
+  const uploadDialog = await openUploadDialog(page);
+  const documentId = await submitUploadInDialog(page, uploadDialog, {
+    title: xssTitle,
+    fileName: "s13-pump-isolation.pdf",
     mimeType: "application/pdf",
-    buffer: pdfBytes,
+    bytes: pdfBytes,
   });
-  await page.getByRole("button", { name: "Upload SOP", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Upload saved", exact: true })).toBeVisible({
-    timeout: 30_000,
-  });
-
-  const documentId = new URL(page.url()).searchParams.get("document");
-  expect(z.uuid().safeParse(documentId).success).toBe(true);
 
   await expect
     .poll(
@@ -221,15 +214,15 @@ test("S13 Phase 3 integrated desktop and mobile experience: 3-menu shell, invite
 
   await page.goto(`/documents/${documentId}/verify`);
   await expect(page.getByTestId("document-status-badge")).toHaveText("PENDING_VERIFICATION");
-  // Nested verification maps active menu to List Document SOP (never a 4th menu).
+  // Nested verification maps the active menu to SOP Documents (never an extra menu).
   const activeVerifyLink = page
     .getByRole("navigation", { name: "Primary" })
     .locator('a[aria-current="page"]');
-  await expect(activeVerifyLink).toHaveText("List Document SOP");
+  await expect(activeVerifyLink).toHaveText(/^SOP Documents\d*$/);
 
   // Verify stacked mobile verification pane at 320x667.
   await page.setViewportSize({ width: 320, height: 667 });
-  await assertMobileConstraints(page, ["Chat", "List Document SOP", "User Management"]);
+  await assertMobileConstraints(page, adminPrimaryMenus);
   await page.setViewportSize({ width: 1280, height: 800 });
 
   await page.getByLabel(/I compared the original preview/).check();
@@ -239,21 +232,14 @@ test("S13 Phase 3 integrated desktop and mobile experience: 3-menu shell, invite
 
   // 4. Staff signs in: sees strictly 2 menus on desktop and mobile, denied /users UI + API 403.
   await signInViaUi(page, fixture.staff.email);
-  const staffDesktopMenus = await page
-    .getByRole("navigation", { name: "Primary" })
-    .getByRole("link")
-    .allTextContents();
-  expect(staffDesktopMenus).toEqual(["Chat", "List Document SOP"]);
+  expect(await primaryNavigationLabels(page)).toEqual(staffPrimaryMenus);
 
   await page.goto("/users");
   await expect(page.getByRole("main").getByRole("alert")).toHaveText("Admin access required.");
   expect((await page.request.get("/api/users")).status()).toBe(403);
 
-  // 5. Staff finds and downloads SOP in List Document SOP, zero Admin controls.
-  await page
-    .getByRole("navigation", { name: "Primary" })
-    .getByRole("link", { name: "List Document SOP", exact: true })
-    .click();
+  // 5. Staff finds and downloads SOP in SOP Documents, zero Admin controls.
+  await primaryNavigationLink(page, "SOP Documents").click();
   await page.getByLabel("Search SOP title", { exact: true }).fill(tag);
   await page.getByRole("button", { name: "Search", exact: true }).click();
 
@@ -261,6 +247,9 @@ test("S13 Phase 3 integrated desktop and mobile experience: 3-menu shell, invite
   await expect(staffRow).toBeVisible();
   await expect(staffRow).toContainText(xssTitle);
   await expect(page.getByLabel("SOP file", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Upload SOP", exact: true })).toHaveCount(0);
+  await openDocumentActions(page, xssTitle);
+  await expect(staffRow.getByRole("button", { name: "Download original", exact: true })).toBeVisible();
   await expect(staffRow.getByRole("button", { name: /Delete SOP/i })).toHaveCount(0);
 
   const downloadResponsePromise = page.waitForResponse(
@@ -272,10 +261,7 @@ test("S13 Phase 3 integrated desktop and mobile experience: 3-menu shell, invite
   expect((await downloadResponsePromise).status()).toBe(200);
 
   // 6. Staff asks question in Chat (including XSS string), verifies SSE progress-before-answer bytes, Citation Inspector, follow-up, and reload persistence.
-  await page
-    .getByRole("navigation", { name: "Primary" })
-    .getByRole("link", { name: "Chat", exact: true })
-    .click();
+  await primaryNavigationLink(page, "Chat").click();
   await expect(page.getByRole("heading", { name: "SOP Assistant", exact: true })).toBeVisible();
 
   const ssePromise = page.waitForResponse(
@@ -286,7 +272,7 @@ test("S13 Phase 3 integrated desktop and mobile experience: 3-menu shell, invite
   await page
     .getByLabel("Ask an SOP question", { exact: true })
     .fill(`What are the ${tag} pump isolation steps? <img src=x onerror=window.__s13Xss=1>`);
-  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
 
   const sseResponse = await ssePromise;
   expect(sseResponse.status()).toBe(200);
@@ -324,7 +310,7 @@ test("S13 Phase 3 integrated desktop and mobile experience: 3-menu shell, invite
   await page
     .getByLabel("Ask an SOP question", { exact: true })
     .fill(`How long should we wait for ${tag} pump isolation?`);
-  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
   await expect(
     page.locator('[data-message-role="assistant"][data-outcome="completed"]'),
   ).toHaveCount(2, { timeout: 60_000 });
@@ -338,7 +324,7 @@ test("S13 Phase 3 integrated desktop and mobile experience: 3-menu shell, invite
 
   // Mobile 320x667 check for Staff Chat.
   await page.setViewportSize({ width: 320, height: 667 });
-  await assertMobileConstraints(page, ["Chat", "List Document SOP"]);
+  await assertMobileConstraints(page, staffPrimaryMenus);
   await page.setViewportSize({ width: 1280, height: 800 });
 
   expect(await page.evaluate(() => (window as unknown as { __s13Xss?: unknown }).__s13Xss)).toBeUndefined();
@@ -350,6 +336,7 @@ test("S13 Phase 3 integrated desktop and mobile experience: 3-menu shell, invite
   await page.getByRole("button", { name: "Search", exact: true }).click();
   const adminRow = page.getByTestId(`library-row-${documentId}`);
   await expect(adminRow).toBeVisible();
+  await openDocumentActions(page, xssTitle);
   await adminRow.getByRole("button", { name: `Delete SOP ${xssTitle}`, exact: true }).click();
   await page.getByTestId(`delete-confirm-${documentId}`).getByRole("button", { name: "Confirm delete", exact: true }).click();
   await expect(page.getByTestId(`library-status-${documentId}`)).toHaveText("DELETED", { timeout: 15_000 });
@@ -382,6 +369,7 @@ test("S13 Phase 3 integrated desktop and mobile experience: 3-menu shell, invite
     const rowTestId = await staffDirRow.getAttribute("data-testid");
     staffUserId = rowTestId?.replace(/^user-row-/, "") ?? null;
 
+    await staffDirRow.getByRole("button", { name: /^Manage / }).click();
     await staffDirRow.getByRole("button", { name: "Deactivate", exact: true }).click();
     await expect(staffDirRow).toHaveAttribute("data-user-status", "INACTIVE");
     staffDeactivated = true;
@@ -398,6 +386,7 @@ test("S13 Phase 3 integrated desktop and mobile experience: 3-menu shell, invite
     ).toBe(401);
 
     // Restore Staff active state so shared fixture stays clean.
+    await staffDirRow.getByRole("button", { name: /^Manage / }).click();
     await staffDirRow.getByRole("button", { name: "Reactivate", exact: true }).click();
     await expect(staffDirRow).toHaveAttribute("data-user-status", "ACTIVE");
     staffDeactivated = false;

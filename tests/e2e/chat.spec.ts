@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
+import { primaryNavigationLabels, staffPrimaryMenus, uploadPdfFromLibrary } from "./ui-helpers";
 
 const rawFixture = z
   .object({
@@ -66,21 +67,7 @@ async function uploadAndActivatePdf(
   fileName: string,
   bytes: Buffer,
 ): Promise<string> {
-  await page.goto("/documents");
-  await expect(page.getByRole("heading", { name: "Upload SOP", exact: true })).toBeVisible();
-  await page.getByLabel("SOP title", { exact: true }).fill(title);
-  await page.getByLabel("SOP file", { exact: true }).setInputFiles({
-    name: fileName,
-    mimeType: "application/pdf",
-    buffer: bytes,
-  });
-  await page.getByRole("button", { name: "Upload SOP", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Upload saved", exact: true })).toBeVisible({
-    timeout: 30_000,
-  });
-
-  const documentId = new URL(page.url()).searchParams.get("document");
-  expect(z.uuid().safeParse(documentId).success).toBe(true);
+  const documentId = await uploadPdfFromLibrary(page, title, fileName, bytes);
 
   await expect
     .poll(
@@ -99,7 +86,7 @@ async function uploadAndActivatePdf(
   await page.getByRole("button", { name: "Approve and activate SOP", exact: true }).click();
   await expect(page.getByTestId("document-status-badge")).toHaveText("ACTIVE", { timeout: 15_000 });
 
-  return documentId!;
+  return documentId;
 }
 
 test("S11 Staff chat streams progress-only before validation, renders cited steps, persists session history, enforces exact fallback, and preserves 320px/3-menu layout", async ({
@@ -137,7 +124,7 @@ test("S11 Staff chat streams progress-only before validation, renders cited step
   await page
     .getByLabel("Ask an SOP question", { exact: true })
     .fill(`What are the ${tag} valve calibration steps and regulator pressure?`);
-  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
 
   const firstSseResponse = await firstSseResponsePromise;
   expect(firstSseResponse.status()).toBe(200);
@@ -193,7 +180,7 @@ test("S11 Staff chat streams progress-only before validation, renders cited step
   await page
     .getByLabel("Ask an SOP question", { exact: true })
     .fill(`What temperature and duration apply to ${tag} valve calibration?`);
-  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
   await expect(
     page.locator('[data-message-role="assistant"][data-outcome="completed"]'),
   ).toHaveCount(2, { timeout: 60_000 });
@@ -209,13 +196,13 @@ test("S11 Staff chat streams progress-only before validation, renders cited step
   await page
     .getByLabel("Ask an SOP question", { exact: true })
     .fill("What is the visitor cafeteria lunch voucher reimbursement policy?");
-  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
   const fallbackMessage = page.locator('[data-message-role="assistant"][data-outcome="no_evidence"]');
   await expect(fallbackMessage).toBeVisible({ timeout: 60_000 });
   await expect(fallbackMessage).toContainText("No SOP found for this question");
   await expect(fallbackMessage.locator("button")).toHaveCount(0);
 
-  // 6. 320px mobile layout: zero horizontal overflow, >= 44px buttons, <= 3 nav links (Staff sees Chat + List Document SOP).
+  // 6. 320px mobile layout: zero horizontal overflow, >= 44px buttons, Staff primary menus are Chat + SOP Documents only.
   await page.setViewportSize({ width: 320, height: 720 });
   expect(
     await page.evaluate(
@@ -228,9 +215,7 @@ test("S11 Staff chat streams progress-only before validation, renders cited step
       expect(box.height).toBeGreaterThanOrEqual(44);
     }
   }
-  const navLinks = await page.getByRole("link").allTextContents();
-  expect(navLinks).toEqual(["Chat", "List Document SOP"]);
-  expect(navLinks.length).toBeLessThanOrEqual(3);
+  expect(await primaryNavigationLabels(page)).toEqual(staffPrimaryMenus);
   expect(pageErrors).toEqual([]);
 });
 
@@ -260,7 +245,7 @@ test("S17 C7 multi-conversation history: create multiple threads, reopen/switch,
   await page
     .getByLabel("Ask an SOP question", { exact: true })
     .fill(`What are the ${tag} filter replacement steps?`);
-  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
   await expect(
     page.locator('[data-message-role="assistant"][data-outcome="completed"]').first(),
   ).toBeVisible({ timeout: 60_000 });
@@ -273,7 +258,7 @@ test("S17 C7 multi-conversation history: create multiple threads, reopen/switch,
   await page
     .getByLabel("Ask an SOP question", { exact: true })
     .fill(`<img src=x onerror=window.__s17Xss=1> What torque applies for ${tag} filter clamp?`);
-  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
   await expect(
     page.locator('[data-message-role="assistant"][data-outcome="completed"]').first(),
   ).toBeVisible({ timeout: 60_000 });
@@ -281,8 +266,9 @@ test("S17 C7 multi-conversation history: create multiple threads, reopen/switch,
   expect(z.uuid().safeParse(conv2Id).success).toBe(true);
   expect(conv2Id).not.toBe(conv1Id);
 
-  // 3. Reload -> both conversations appear in history rail; switch back to Conversation 1
+  // 3. Reload -> both conversations appear in the history manager; switch back to Conversation 1
   await page.reload();
+  await page.getByTestId("desktop-history-toggle").click();
   const historyPanel = page.getByTestId("conversation-history-panel");
   await expect(historyPanel).toBeVisible({ timeout: 15_000 });
   await expect(historyPanel.getByTestId(`conversation-item-${conv1Id}`)).toBeVisible();
@@ -344,7 +330,7 @@ test("S17 C7 multi-conversation history: create multiple threads, reopen/switch,
   }
   await page.keyboard.press("Escape");
   await expect(mobileDrawer).toHaveCount(0);
-  expect(await page.getByRole("link").allTextContents()).toEqual(["Chat", "List Document SOP"]);
+  expect(await primaryNavigationLabels(page)).toEqual(staffPrimaryMenus);
 
   // 8. Cross-user API isolation: Admin cannot read, rename, or archive Staff's conversation
   await signIn(page, "admin");
