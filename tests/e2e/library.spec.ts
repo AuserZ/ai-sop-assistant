@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 import { syntheticPdf } from "../fixtures/document-files";
+import { openDocumentActions, primaryNavigationLabels, staffPrimaryMenus, uploadPdfFromLibrary } from "./ui-helpers";
 
 const fixture = z
   .object({
@@ -27,21 +28,7 @@ async function uploadToPendingVerification(
   fileName: string,
   bytes: Buffer,
 ): Promise<string> {
-  await page.goto("/documents");
-  await expect(page.getByRole("heading", { name: "Upload SOP", exact: true })).toBeVisible();
-  await page.getByLabel("SOP title", { exact: true }).fill(title);
-  await page.getByLabel("SOP file", { exact: true }).setInputFiles({
-    name: fileName,
-    mimeType: "application/pdf",
-    buffer: bytes,
-  });
-  await page.getByRole("button", { name: "Upload SOP", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Upload saved", exact: true })).toBeVisible({
-    timeout: 30_000,
-  });
-
-  const documentId = new URL(page.url()).searchParams.get("document");
-  expect(z.uuid().safeParse(documentId).success).toBe(true);
+  const documentId = await uploadPdfFromLibrary(page, title, fileName, bytes);
 
   await expect
     .poll(
@@ -54,7 +41,7 @@ async function uploadToPendingVerification(
     )
     .toBe("PENDING_VERIFICATION");
 
-  return documentId!;
+  return documentId;
 }
 
 test("S07 Admin library diagnostics and Staff ACTIVE-only search, keyboard operation, signed original access and 320px reflow", async ({
@@ -93,7 +80,7 @@ test("S07 Admin library diagnostics and Staff ACTIVE-only search, keyboard opera
     pendingBytes,
   );
 
-  // 2. Admin visits List Document SOP library, filters by tag and sees both ACTIVE and PENDING_VERIFICATION with diagnostics.
+  // 2. Admin visits the SOP Documents library, filters by tag and sees both ACTIVE and PENDING_VERIFICATION with diagnostics.
   await page.goto("/documents");
   const libraryRegion = page.getByRole("region", { name: "SOP library" });
   await expect(libraryRegion).toBeVisible();
@@ -108,6 +95,7 @@ test("S07 Admin library diagnostics and Staff ACTIVE-only search, keyboard opera
   await expect(page.getByTestId(`library-status-${pendingId}`)).toHaveText("PENDING_VERIFICATION");
   await expect(page.getByTestId(`library-diagnostics-${activeId}`)).toContainText("Job: COMPLETED");
   await expect(page.getByTestId(`library-diagnostics-${pendingId}`)).toContainText("Job: COMPLETED");
+  await openDocumentActions(page, pendingTitle);
   await expect(
     page.getByRole("link", { name: `Review and verify ${pendingTitle}`, exact: true }),
   ).toHaveAttribute("href", `/documents/${pendingId}/verify`);
@@ -148,6 +136,7 @@ test("S07 Admin library diagnostics and Staff ACTIVE-only search, keyboard opera
       response.url().includes(`/api/documents/${activeId}/source/content?token=`) &&
       response.request().method() === "GET",
   );
+  await openDocumentActions(page, activeTitle);
   await activeRow.getByRole("button", { name: "Open original", exact: true }).click();
   const inlineContentResponse = await inlineContentPromise;
   expect(inlineContentResponse.status()).toBe(200);
@@ -171,6 +160,7 @@ test("S07 Admin library diagnostics and Staff ACTIVE-only search, keyboard opera
       response.url().includes(`/api/documents/${activeId}/source/content?token=`) &&
       response.request().method() === "GET",
   );
+  await openDocumentActions(page, activeTitle);
   await activeRow.getByRole("button", { name: "Download original", exact: true }).click();
   const attachmentContentResponse = await attachmentContentPromise;
   expect(attachmentContentResponse.status()).toBe(200);
@@ -188,7 +178,7 @@ test("S07 Admin library diagnostics and Staff ACTIVE-only search, keyboard opera
   expect((await page.request.get(`/api/documents/${activeId}/preview`)).status()).toBe(403);
   expect((await page.request.get(adminSourceUrl)).status()).toBe(403);
 
-  // 6. Mobile 320px check: zero horizontal overflow, min-h-11 interactive controls, and no fourth menu.
+  // 6. Mobile 320px check: zero horizontal overflow, min-h-11 interactive controls, and only the Staff primary menus.
   await page.setViewportSize({ width: 320, height: 720 });
   expect(
     await page.evaluate(
@@ -198,7 +188,6 @@ test("S07 Admin library diagnostics and Staff ACTIVE-only search, keyboard opera
   for (const button of await page.getByRole("button").all()) {
     expect((await button.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   }
-  const navLinks = await page.getByRole("link").allTextContents();
-  expect(navLinks.length).toBeLessThanOrEqual(3);
+  expect(await primaryNavigationLabels(page)).toEqual(staffPrimaryMenus);
   expect(pageErrors).toEqual([]);
 });
