@@ -21,8 +21,19 @@ SOCKET_IO_TIMEOUT_SECONDS = 15.0
 DOCX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 PDF_CONTENT_TYPE = "application/pdf"
 PNG_CONTENT_TYPE = "image/png"
+OCTET_STREAM_CONTENT_TYPE = "application/octet-stream"
 
 ZIP_MAGIC = b"PK\x03\x04"
+OLE2_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+# Chat reference attachments only: legacy binary formats are OLE2, OOXML formats are ZIP.
+OFFICE_FORMAT_MAGIC = {
+    "doc": OLE2_MAGIC,
+    "xls": OLE2_MAGIC,
+    "ppt": OLE2_MAGIC,
+    "xlsx": ZIP_MAGIC,
+    "pptx": ZIP_MAGIC,
+}
+DEFAULT_OFFICE_TEXT_MAX_PAGES = 30
 PDF_MAGIC = b"%PDF-"
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
@@ -223,40 +234,93 @@ def parse_pdfimages_list(output: str, page_count: int) -> tuple[dict[int, int], 
     return image_counts, max_image_pixels
 
 
+def convert_office_file_to_pdf(job_dir: Path, payload: bytes, extension: str) -> bytes:
+    profile_dir = job_dir / "profile"
+    out_dir = job_dir / "out"
+    profile_dir.mkdir(mode=0o700)
+    out_dir.mkdir(mode=0o700)
+    input_path = job_dir / f"input.{extension}"
+    input_path.write_bytes(payload)
+    returncode, _ = run_bounded(
+        [
+            "soffice",
+            f"-env:UserInstallation=file://{profile_dir}",
+            "--headless",
+            "--norestore",
+            "--nolockcheck",
+            "--convert-to",
+            "pdf",
+            "--outdir",
+            str(out_dir),
+            str(input_path),
+        ],
+        timeout_seconds=SOFFICE_TIMEOUT_SECONDS,
+        max_stdout_bytes=262_144,
+        cwd=job_dir,
+    )
+    if returncode != 0:
+        raise ConversionFailure(422, "CONVERSION_FAILED")
+    pdf_bytes = read_regular_file(out_dir / "input.pdf", MAX_CONVERTED_PDF_BYTES)
+    if not pdf_bytes or not pdf_bytes.startswith(PDF_MAGIC):
+        raise ConversionFailure(422, "CONVERSION_FAILED")
+    return pdf_bytes
+
+
+def handle_office_to_text(payload: bytes, office_format: str, max_pages: int) -> dict:
+    expected_magic = OFFICE_FORMAT_MAGIC.get(office_format)
+    if expected_magic is None or not payload.startswith(expected_magic):
+        raise ConversionFailure(422, "CONVERSION_INVALID_INPUT")
+    job_dir = create_job_dir()
+    try:
+        pdf_bytes = convert_office_file_to_pdf(job_dir, payload, office_format)
+        pdf_path = job_dir / "converted.pdf"
+        pdf_path.write_bytes(pdf_bytes)
+        info_code, info_stdout = run_bounded(
+            ["pdfinfo", str(pdf_path)],
+            timeout_seconds=PDFINFO_TIMEOUT_SECONDS,
+            max_stdout_bytes=262_144,
+            cwd=job_dir,
+        )
+        if info_code != 0:
+            raise ConversionFailure(422, "CONVERSION_FAILED")
+        page_count, _ = parse_pdfinfo(info_stdout.decode("utf-8", errors="replace"))
+        # Only the leading pages are read; a large workbook or deck is truncated, not rejected.
+        pages_extracted = min(page_count, max_pages)
+        text_code, text_stdout = run_bounded(
+            [
+                "pdftotext",
+                "-f",
+                "1",
+                "-l",
+                str(pages_extracted),
+                "-layout",
+                "-enc",
+                "UTF-8",
+                str(pdf_path),
+                "-",
+            ],
+            timeout_seconds=PDFTOTEXT_TIMEOUT_SECONDS,
+            max_stdout_bytes=MAX_EXTRACTED_TEXT_BYTES,
+            cwd=job_dir,
+        )
+        if text_code != 0:
+            raise ConversionFailure(422, "CONVERSION_FAILED")
+        return {
+            "result": "PASS",
+            "pageCount": page_count,
+            "pagesExtracted": pages_extracted,
+            "text": text_stdout.decode("utf-8", errors="replace").replace("\f", "\n"),
+        }
+    finally:
+        shutil.rmtree(job_dir, ignore_errors=True)
+
+
 def handle_docx_to_pdf(payload: bytes) -> bytes:
     if len(payload) < 4 or payload[:4] != ZIP_MAGIC:
         raise ConversionFailure(422, "CONVERSION_INVALID_INPUT")
     job_dir = create_job_dir()
     try:
-        profile_dir = job_dir / "profile"
-        out_dir = job_dir / "out"
-        profile_dir.mkdir(mode=0o700)
-        out_dir.mkdir(mode=0o700)
-        input_path = job_dir / "input.docx"
-        input_path.write_bytes(payload)
-        returncode, _ = run_bounded(
-            [
-                "soffice",
-                f"-env:UserInstallation=file://{profile_dir}",
-                "--headless",
-                "--norestore",
-                "--nolockcheck",
-                "--convert-to",
-                "pdf",
-                "--outdir",
-                str(out_dir),
-                str(input_path),
-            ],
-            timeout_seconds=SOFFICE_TIMEOUT_SECONDS,
-            max_stdout_bytes=262_144,
-            cwd=job_dir,
-        )
-        if returncode != 0:
-            raise ConversionFailure(422, "CONVERSION_FAILED")
-        pdf_bytes = read_regular_file(out_dir / "input.pdf", MAX_CONVERTED_PDF_BYTES)
-        if not pdf_bytes or not pdf_bytes.startswith(PDF_MAGIC):
-            raise ConversionFailure(422, "CONVERSION_FAILED")
-        return pdf_bytes
+        return convert_office_file_to_pdf(job_dir, payload, "docx")
     finally:
         shutil.rmtree(job_dir, ignore_errors=True)
 
@@ -496,6 +560,19 @@ class ConversionRequestHandler(BaseHTTPRequestHandler):
                     if dpi is None:
                         raise ConversionFailure(400, "CONVERSION_INVALID_INPUT")
                 extra = {"page": page, "dpi": dpi}
+            elif path == "/convert/office-to-text":
+                content_length = self._validate_post_headers(OCTET_STREAM_CONTENT_TYPE)
+                office_format = (self.headers.get("X-Office-Format") or "").strip().lower()
+                if office_format not in OFFICE_FORMAT_MAGIC:
+                    raise ConversionFailure(400, "CONVERSION_INVALID_INPUT")
+                raw_max_pages = self.headers.get("X-Max-Pages")
+                if raw_max_pages is None:
+                    max_pages = DEFAULT_OFFICE_TEXT_MAX_PAGES
+                else:
+                    max_pages = parse_strict_int(raw_max_pages.strip(), 1, MAX_PAGES_LIMIT)
+                    if max_pages is None:
+                        raise ConversionFailure(400, "CONVERSION_INVALID_INPUT")
+                extra = {"office_format": office_format, "max_pages": max_pages}
             else:
                 self._send_json(404, {"result": "FAIL", "code": "NOT_FOUND"})
                 return
@@ -526,6 +603,9 @@ class ConversionRequestHandler(BaseHTTPRequestHandler):
             elif path == "/pdf/render-page":
                 png_bytes = handle_pdf_render_page(payload, extra["page"], extra["dpi"])
                 self._send_bytes(200, PNG_CONTENT_TYPE, png_bytes)
+            elif path == "/convert/office-to-text":
+                result = handle_office_to_text(payload, extra["office_format"], extra["max_pages"])
+                self._send_json(200, result)
         except ConversionFailure as failure:
             self._send_json(failure.status_code, {"result": "FAIL", "code": failure.code})
         except Exception:

@@ -5,26 +5,63 @@ import { consumeRateLimit } from "../auth/rate-limit";
 import { getDatabase } from "../db/client";
 import { IngestionStageError } from "../ingestion/contracts";
 import { extractDocxStructure } from "../ingestion/docx";
-import { extractPdfNativeText } from "../ingestion/extract";
+import {
+  extractOfficeText,
+  extractPdfNativeText,
+  type OfficeTextFormat,
+  renderPdfPagePng,
+} from "../ingestion/extract";
 import type { JobDatabase } from "../jobs/service";
 import {
   chatControlCharacterPattern,
   chatRateLimits,
   chatReferenceBounds,
+  chatReferenceFileKinds,
   type ChatReferenceExtractionResult,
   type ChatReferenceFileKind,
 } from "./contracts";
+import { describeReferenceImages, type ReferenceImageMimeType } from "./vision";
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
-const referenceFileKindByExtension: Readonly<Record<string, ChatReferenceFileKind>> = {
-  pdf: "pdf",
-  docx: "docx",
-  txt: "txt",
-  md: "md",
-};
+const referenceFileKindByExtension: Readonly<Record<string, ChatReferenceFileKind>> = Object.fromEntries(
+  chatReferenceFileKinds.map((kind) => [kind, kind]),
+);
 
 const zipLocalFileHeader = 0x04034b50;
+const ole2CompoundFileHeader = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+const officeFormatsByKind: Partial<Record<ChatReferenceFileKind, OfficeTextFormat>> = {
+  doc: "doc",
+  xls: "xls",
+  xlsx: "xlsx",
+  ppt: "ppt",
+  pptx: "pptx",
+};
+
+const legacyOfficeKinds: ReadonlySet<ChatReferenceFileKind> = new Set(["doc", "xls", "ppt"]);
+
+function startsWithZipHeader(bytes: Buffer): boolean {
+  return bytes.length >= 4 && bytes.readUInt32LE(0) === zipLocalFileHeader;
+}
+
+function detectImageMimeType(kind: ChatReferenceFileKind, bytes: Buffer): ReferenceImageMimeType | null {
+  if (kind === "png") return bytes.subarray(0, 8).equals(pngSignature) ? "image/png" : null;
+  if (kind === "jpg" || kind === "jpeg") {
+    return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff ? "image/jpeg" : null;
+  }
+  if (kind === "webp") {
+    const isWebp = bytes.length >= 12 && bytes.subarray(0, 4).toString("ascii") === "RIFF" &&
+      bytes.subarray(8, 12).toString("ascii") === "WEBP";
+    return isWebp ? "image/webp" : null;
+  }
+  return null;
+}
+
+function countVisibleCharacters(text: string): number {
+  return text.replace(/\s/g, "").length;
+}
 
 export function resolveReferenceFileKind(fileName: string): ChatReferenceFileKind | null {
   const extension = fileName.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1];
@@ -56,31 +93,68 @@ function decodeStrictUtf8(bytes: Buffer): string {
   }
 }
 
+export type ReferenceTextExtraction = { text: string; partial: boolean };
+
+type ExtractionOptions = { fetchImpl?: typeof fetch; env?: Environment; signal?: AbortSignal };
+
+async function describeScannedPdf(bytes: Buffer, pageCount: number, options: ExtractionOptions) {
+  const pagesToDescribe = Math.min(pageCount, chatReferenceBounds.maximumScannedPdfPagesForVision);
+  const pageImages = [];
+  for (let pageIndex = 1; pageIndex <= pagesToDescribe; pageIndex += 1) {
+    const pngBytes = await renderPdfPagePng(bytes, pageIndex, {
+      dpi: chatReferenceBounds.scannedPdfRenderDpi,
+      maximumBytes: chatReferenceBounds.maximumRenderedPageBytes,
+      ...options,
+    });
+    pageImages.push({ mimeType: "image/png" as const, bytes: pngBytes });
+  }
+  return {
+    text: await describeReferenceImages(pageImages, options),
+    partial: pageCount > pagesToDescribe,
+  };
+}
+
 export async function extractReferenceText(
   kind: ChatReferenceFileKind,
   bytes: Buffer,
-  options: { fetchImpl?: typeof fetch; env?: Environment; signal?: AbortSignal } = {},
-): Promise<string> {
+  options: ExtractionOptions = {},
+): Promise<ReferenceTextExtraction> {
   try {
+    const officeFormat = officeFormatsByKind[kind];
+    if (officeFormat) {
+      const signatureMatches = legacyOfficeKinds.has(kind)
+        ? bytes.subarray(0, 8).equals(ole2CompoundFileHeader)
+        : startsWithZipHeader(bytes);
+      if (!signatureMatches) throw new AuthFailure("ATTACHMENT_TYPE_MISMATCH", 415);
+      const office = await extractOfficeText(bytes, officeFormat, {
+        maximumPages: chatReferenceBounds.maximumOfficePages,
+        ...options,
+      });
+      return { text: office.text, partial: office.pagesExtracted < office.pageCount };
+    }
+
     switch (kind) {
       case "txt":
       case "md":
-        return decodeStrictUtf8(bytes);
+        return { text: decodeStrictUtf8(bytes), partial: false };
       case "docx":
-        if (bytes.length < 4 || bytes.readUInt32LE(0) !== zipLocalFileHeader) {
-          throw new AuthFailure("ATTACHMENT_TYPE_MISMATCH", 415);
-        }
-        return (await extractDocxStructure(bytes, options.signal)).normalizedText;
-      case "pdf":
+        if (!startsWithZipHeader(bytes)) throw new AuthFailure("ATTACHMENT_TYPE_MISMATCH", 415);
+        return { text: (await extractDocxStructure(bytes, options.signal)).normalizedText, partial: false };
+      case "pdf": {
         if (bytes.subarray(0, 5).toString("ascii") !== "%PDF-") {
           throw new AuthFailure("ATTACHMENT_TYPE_MISMATCH", 415);
         }
-        return await extractPdfNativeText(bytes, {
-          maximumPages: chatReferenceBounds.maximumPdfPages,
-          fetchImpl: options.fetchImpl,
-          env: options.env,
-          signal: options.signal,
-        });
+        const native = await extractPdfNativeText(bytes, { maximumPages: chatReferenceBounds.maximumPdfPages, ...options });
+        if (countVisibleCharacters(native.text) >= chatReferenceBounds.scannedPdfMinimumTextChars) {
+          return { text: native.text, partial: false };
+        }
+        return await describeScannedPdf(bytes, native.pageCount, options);
+      }
+      default: {
+        const mimeType = detectImageMimeType(kind, bytes);
+        if (!mimeType) throw new AuthFailure("ATTACHMENT_TYPE_MISMATCH", 415);
+        return { text: await describeReferenceImages([{ mimeType, bytes }], options), partial: false };
+      }
     }
   } catch (error) {
     if (error instanceof AuthFailure) throw error;
@@ -91,12 +165,16 @@ export async function extractReferenceText(
   }
 }
 
-export function boundReferenceExtraction(fileName: string, rawText: string): ChatReferenceExtractionResult {
+export function boundReferenceExtraction(
+  fileName: string,
+  rawText: string,
+  sourcePartial = false,
+): ChatReferenceExtractionResult {
   const normalized = normalizeReferenceText(rawText);
   if (!normalized) throw new AuthFailure("ATTACHMENT_NO_TEXT", 422);
-  const truncated = normalized.length > chatReferenceBounds.maximumTextChars;
-  const text = truncated ? normalized.slice(0, chatReferenceBounds.maximumTextChars).trim() : normalized;
-  return { fileName, text, truncated };
+  const overTextBound = normalized.length > chatReferenceBounds.maximumTextChars;
+  const text = overTextBound ? normalized.slice(0, chatReferenceBounds.maximumTextChars).trim() : normalized;
+  return { fileName, text, truncated: overTextBound || sourcePartial };
 }
 
 async function readBoundedRequestBytes(request: Request, maximumBytes: number): Promise<Buffer> {
@@ -127,8 +205,9 @@ async function readBoundedRequestBytes(request: Request, maximumBytes: number): 
 }
 
 /**
- * Extracts text from a user-supplied file so it can shape the SOP search query. Nothing is stored
- * here; the text is returned to the browser and only persisted if the user sends it with a question.
+ * Extracts text from a user-supplied file so it can shape the SOP search query. Images and scanned PDFs
+ * are described by the vision model. The file itself is never stored; only the resulting text is returned
+ * to the browser and persisted if the user sends it with a question.
  */
 export async function handleExtractChatReference(
   request: Request,
@@ -163,12 +242,12 @@ export async function handleExtractChatReference(
     const kind = resolveReferenceFileKind(fileName);
     if (!kind) throw new AuthFailure("ATTACHMENT_TYPE_UNSUPPORTED", 415);
 
-    const rawText = await extractReferenceText(kind, Buffer.from(await file.arrayBuffer()), {
+    const extraction = await extractReferenceText(kind, Buffer.from(await file.arrayBuffer()), {
       fetchImpl: options.fetchImpl,
       env: options.env,
       signal: request.signal,
     });
-    return Response.json(boundReferenceExtraction(fileName, rawText), {
+    return Response.json(boundReferenceExtraction(fileName, extraction.text, extraction.partial), {
       headers: { "Cache-Control": "private, no-store" },
     });
   } catch (error) {

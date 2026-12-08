@@ -45,7 +45,21 @@ export const chatMessageSchema = z.object({
 
 export type ChatMessageItem = z.infer<typeof chatMessageSchema>;
 
-export const chatReferenceAcceptedExtensions = [".pdf", ".docx", ".txt", ".md"] as const;
+export const chatReferenceAcceptedExtensions = [
+  ".pdf",
+  ".docx",
+  ".doc",
+  ".txt",
+  ".md",
+  ".xlsx",
+  ".xls",
+  ".pptx",
+  ".ppt",
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".webp",
+] as const;
 export const chatReferenceMaximumFileBytes = 5 * 1024 * 1024;
 
 const chatReferenceExtractionSchema = z.object({
@@ -59,10 +73,11 @@ export type ChatReferenceExtraction = z.infer<typeof chatReferenceExtractionSche
 
 const chatReferenceErrorMessages: Readonly<Record<string, string>> = {
   ATTACHMENT_TOO_LARGE: "That file is larger than 5 MB.",
-  ATTACHMENT_TYPE_UNSUPPORTED: "Attach a PDF, DOCX, TXT or Markdown file.",
+  ATTACHMENT_TYPE_UNSUPPORTED: "Attach a PDF, Word, Excel, PowerPoint, text, Markdown or image (PNG, JPG, WEBP) file.",
   ATTACHMENT_TYPE_MISMATCH: "The file content does not match its extension.",
-  ATTACHMENT_NO_TEXT: "No readable text was found. Scanned PDFs are not supported as chat references.",
+  ATTACHMENT_NO_TEXT: "No readable content was found in this file.",
   ATTACHMENT_UNREADABLE: "This file could not be read. PDFs are limited to 30 pages.",
+  ATTACHMENT_VISION_UNAVAILABLE: "Image reading is not available right now. Attach a text-based file instead.",
   ATTACHMENT_EXTRACTION_UNAVAILABLE: "File reading is temporarily unavailable. Try again shortly.",
   RATE_LIMITED: "Too many attachments. Wait a moment and try again.",
 };
