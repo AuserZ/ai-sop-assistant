@@ -35,6 +35,8 @@ export {
 export { rerankCandidates, validateRerankerOutput } from "./rerank";
 export {
   boundConversationHistory,
+  boundReferenceText,
+  extractReferenceAnchors,
   rewriteRetrievalQuery,
   sanitizeUntrustedQueryText,
   stripPromptInjectionDirectives,

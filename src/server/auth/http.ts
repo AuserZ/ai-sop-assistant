@@ -4,7 +4,11 @@ import { AuthFailure } from "./errors";
 
 export const maximumAuthBodyBytes = 4096;
 
-export function requireMutationOrigin(request: Request, baseURL = authConfiguration().baseURL) {
+export function requireMutationOrigin(
+  request: Request,
+  baseURL = authConfiguration().baseURL,
+  requiredContentType: "application/json" | "multipart/form-data" = "application/json",
+) {
   // Next's request URL can contain the internal bind address instead of the public host.
   if (request.headers.get("origin") !== baseURL || request.headers.get("host")?.toLowerCase() !== new URL(baseURL).host ||
       request.headers.get("sec-fetch-site") === "cross-site") {
@@ -14,7 +18,7 @@ export function requireMutationOrigin(request: Request, baseURL = authConfigurat
   if (request.method.toUpperCase() === "DELETE" && contentType === null) {
     return;
   }
-  if (contentType?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
+  if (contentType?.split(";")[0]?.trim().toLowerCase() !== requiredContentType) {
     throw new AuthFailure("INVALID_CONTENT_TYPE", 415);
   }
 }

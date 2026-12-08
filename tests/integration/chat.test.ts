@@ -45,6 +45,7 @@ import {
   type IngestionCallbackClaims,
   type IngestionCallbackPurpose,
 } from "../../src/server/jobs/contracts";
+import { RetrievalError } from "../../src/server/retrieval";
 import { verifyDocument } from "../../src/server/verification/service";
 import { seedSyntheticAccount, seedSyntheticSession } from "../fixtures/auth";
 import { syntheticPdf } from "../fixtures/document-files";
@@ -1042,5 +1043,71 @@ describe("S11 safe chat SSE, staged n8n callbacks, and persistence (PostgreSQL +
     await expect(
       archiveOwnedConversation(historyOwner, turnB.conversationId, database),
     ).rejects.toMatchObject({ code: "UNAUTHENTICATED", status: 401 });
+  });
+  it("persists a chat reference attachment as query context only, exposes just its file name, and binds it into idempotency", async () => {
+    const requestKey = randomUUID();
+    const reference = { fileName: "work-order.txt", text: `${tag} autoclave work order for chamber B` };
+    const created = await createChatTurn(
+      staffAccount,
+      { requestKey, question: `Which ${tag} SOP covers this work order?`, reference },
+      { database, dispatchDelaySeconds: 60 },
+    );
+    seededConversationIds.push(created.conversationId);
+
+    await expect(
+      createChatTurn(
+        staffAccount,
+        {
+          requestKey,
+          question: `Which ${tag} SOP covers this work order?`,
+          reference: { ...reference, text: "different attachment" },
+        },
+        { database, dispatchDelaySeconds: 60 },
+      ),
+    ).rejects.toMatchObject({ code: "IDEMPOTENCY_CONFLICT", status: 409 });
+    const retried = await createChatTurn(
+      staffAccount,
+      { requestKey, question: `Which ${tag} SOP covers this work order?`, reference },
+      { database, dispatchDelaySeconds: 60 },
+    );
+    expect(retried).toMatchObject({ jobId: created.jobId, created: false });
+
+    const [stored] = await database
+      .select()
+      .from(schema.chatMessages)
+      .where(eq(schema.chatMessages.id, created.messageId));
+    expect(stored).toMatchObject({ referenceFileName: reference.fileName, referenceText: reference.text });
+
+    await expect(
+      database.insert(schema.chatMessages).values({
+        conversationId: created.conversationId,
+        ownerId: staffAccount.id,
+        role: "assistant",
+        content: noEvidenceFallbackMessage,
+        requestKey,
+        validationStatus: "NO_EVIDENCE",
+        referenceFileName: "forged.txt",
+        referenceText: "forged",
+      }),
+    ).rejects.toThrow();
+
+    const job = await markChatJobDispatched(created.jobId);
+    const retrieveEvidenceImpl = vi.fn(async () => {
+      throw new RetrievalError("RETRIEVAL_PROVIDER_REJECTED", false, 502);
+    });
+    const stageOptions = { database, env: workerEnv, retrieveEvidenceImpl };
+    await claimChatStage(makeChatClaims(job, "claim"), stageOptions);
+    expect(await retrieveChatStage(makeChatClaims(job, "retrieve"), stageOptions)).toEqual({
+      ok: true,
+      terminal: true,
+    });
+    expect(retrieveEvidenceImpl).toHaveBeenCalledWith(
+      expect.objectContaining({ question: `Which ${tag} SOP covers this work order?`, referenceText: reference.text }),
+      expect.anything(),
+    );
+
+    const detail = await getOwnedConversation(staffAccount, created.conversationId, database);
+    expect(detail.messages[0].referenceFileName).toBe(reference.fileName);
+    expect(JSON.stringify(detail)).not.toContain("chamber B");
   });
 });

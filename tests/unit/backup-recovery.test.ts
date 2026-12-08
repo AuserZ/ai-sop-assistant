@@ -501,7 +501,7 @@ describe("S15 encrypted 6-hour backup runner and safe alerting", () => {
 
     expect(receipt.ok).toBe(true);
     expect(receipt.n8nKeyFingerprint).toBe(expectedFp);
-    expect(receipt.migrationHead).toBe("0009_document_versioning");
+    expect(receipt.migrationHead).toBe("0010_chat_reference_attachment");
     expect(Object.keys(receipt.workflowVersions).length).toBeGreaterThanOrEqual(3);
     expect(mock.store.size).toBe(3);
 

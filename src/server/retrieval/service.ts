@@ -175,8 +175,9 @@ export async function retrieveActiveSopEvidence(
 
   const env = options.env ?? process.env;
   const parameters = resolveRetrievalParameters(parsed.data.parameters, env);
-  const needsHistoryRewrite = parsed.data.history.length > 0 && parameters.historyMaxTurns > 0;
-  const configuration = retrievalConfiguration(env, { requireRewriteModel: needsHistoryRewrite });
+  const needsQueryRewrite =
+    (parsed.data.history.length > 0 && parameters.historyMaxTurns > 0) || Boolean(parsed.data.referenceText);
+  const configuration = retrievalConfiguration(env, { requireRewriteModel: needsQueryRewrite });
 
   const timings: RetrievalStageTimings = {
     rewriteMs: 0,
@@ -198,6 +199,7 @@ export async function retrieveActiveSopEvidence(
       configuration,
       {
         historyMaxTurns: parameters.historyMaxTurns,
+        referenceText: parsed.data.referenceText,
         fetchImpl: options.fetchImpl,
         signal: options.signal,
       },
@@ -216,7 +218,7 @@ export async function retrieveActiveSopEvidence(
   }
   timings.rewriteMs = elapsedMs(rewriteStart);
   recordStageTiming("retrieval", "rewrite", timings.rewriteMs);
-  if (rewritten.rewrittenFromHistory) {
+  if (rewritten.rewrittenFromHistory || rewritten.usedReferenceAttachment) {
     recordProviderOutcome("openai_retrieval", "ok");
   }
 
@@ -302,6 +304,7 @@ export async function retrieveActiveSopEvidence(
     rewriteModel: rewritten.rewriteModel,
     rewrittenFromHistory: rewritten.rewrittenFromHistory,
     historyTurnsUsed: rewritten.historyTurnsUsed,
+    usedReferenceAttachment: rewritten.usedReferenceAttachment,
     semanticCandidateCount: semanticCandidates.length,
     keywordCandidateCount: keywordCandidates.length,
     fusedCandidateCount: fusedCandidates.length,

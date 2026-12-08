@@ -36,6 +36,7 @@ export const chatMessageSchema = z.object({
   requestKey: z.string(),
   jobId: z.string().nullable(),
   validationStatus: z.enum(["USER_INPUT", "PASSED", "NO_EVIDENCE"]),
+  referenceFileName: z.string().nullable().default(null),
   isProcedural: z.boolean(),
   sources: z.array(chatSourceSchema),
   timings: chatTimingsSchema.nullable(),
@@ -43,6 +44,62 @@ export const chatMessageSchema = z.object({
 });
 
 export type ChatMessageItem = z.infer<typeof chatMessageSchema>;
+
+export const chatReferenceAcceptedExtensions = [".pdf", ".docx", ".txt", ".md"] as const;
+export const chatReferenceMaximumFileBytes = 5 * 1024 * 1024;
+
+const chatReferenceExtractionSchema = z.object({
+  fileName: z.string().min(1),
+  text: z.string().min(1),
+  truncated: z.boolean(),
+});
+
+export type ChatReferenceAttachment = { fileName: string; text: string };
+export type ChatReferenceExtraction = z.infer<typeof chatReferenceExtractionSchema>;
+
+const chatReferenceErrorMessages: Readonly<Record<string, string>> = {
+  ATTACHMENT_TOO_LARGE: "That file is larger than 5 MB.",
+  ATTACHMENT_TYPE_UNSUPPORTED: "Attach a PDF, DOCX, TXT or Markdown file.",
+  ATTACHMENT_TYPE_MISMATCH: "The file content does not match its extension.",
+  ATTACHMENT_NO_TEXT: "No readable text was found. Scanned PDFs are not supported as chat references.",
+  ATTACHMENT_UNREADABLE: "This file could not be read. PDFs are limited to 30 pages.",
+  ATTACHMENT_EXTRACTION_UNAVAILABLE: "File reading is temporarily unavailable. Try again shortly.",
+  RATE_LIMITED: "Too many attachments. Wait a moment and try again.",
+};
+
+export async function extractChatReference(
+  file: File,
+  signal?: AbortSignal,
+): Promise<ChatReferenceExtraction> {
+  const extension = file.name.toLowerCase().match(/\.[a-z0-9]+$/)?.[0] ?? "";
+  if (!(chatReferenceAcceptedExtensions as readonly string[]).includes(extension)) {
+    throw new Error(chatReferenceErrorMessages.ATTACHMENT_TYPE_UNSUPPORTED);
+  }
+  if (file.size > chatReferenceMaximumFileBytes) {
+    throw new Error(chatReferenceErrorMessages.ATTACHMENT_TOO_LARGE);
+  }
+
+  const form = new FormData();
+  form.append("file", file);
+  const response = await fetch("/api/chat/attachments", {
+    method: "POST",
+    credentials: "same-origin",
+    body: form,
+    signal,
+  });
+  const payload: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    if (response.status === 401) throw new Error("UNAUTHENTICATED");
+    const code = z.object({ error: z.object({ code: z.string() }) }).safeParse(payload);
+    throw new Error(
+      (code.success && chatReferenceErrorMessages[code.data.error.code]) ||
+        "Unable to read this file right now. Please try again.",
+    );
+  }
+  const parsed = chatReferenceExtractionSchema.safeParse(payload);
+  if (!parsed.success) throw new Error("Unable to read this file right now. Please try again.");
+  return parsed.data;
+}
 
 export const conversationSummarySchema = z.object({
   id: z.string(),
@@ -398,6 +455,7 @@ export async function streamChatTurn(
     conversationId?: string;
     requestKey: string;
     question: string;
+    reference?: ChatReferenceAttachment;
   },
   onEvent: (event: ParsedChatSseEvent) => void,
   signal: AbortSignal,

@@ -8,6 +8,7 @@ import {
   ExternalLink,
   History,
   Loader2,
+  Paperclip,
   SlidersHorizontal,
   X,
 } from "lucide-react";
@@ -20,13 +21,16 @@ import {
   archiveConversation,
   authorizeCitationSource,
   chatNoEvidenceText,
+  chatReferenceAcceptedExtensions,
   chatStageLabels,
+  extractChatReference,
   fetchConversationDetail,
   fetchConversations,
   renameConversation,
   resumeChatJobStream,
   streamChatTurn,
   type ChatMessageItem,
+  type ChatReferenceExtraction,
   type ChatSourceItem,
   type ChatStage,
   type ConversationSummary,
@@ -46,6 +50,7 @@ type AuthState =
 
 type StreamFailureState = {
   question: string;
+  reference: ChatReferenceExtraction | null;
   errorCode: string;
   message: string;
   retryable: boolean;
@@ -163,6 +168,11 @@ export function ChatWorkspace() {
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
   const [questionInput, setQuestionInput] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [reference, setReference] = useState<ChatReferenceExtraction | null>(null);
+  const [attachingReference, setAttachingReference] = useState(false);
+  const [referenceError, setReferenceError] = useState<string | null>(null);
+  const referenceInputRef = useRef<HTMLInputElement | null>(null);
+  const referenceAbortRef = useRef<AbortController | null>(null);
   const [activeStage, setActiveStage] = useState<ChatStage | null>(null);
   const [streamFailure, setStreamFailure] = useState<StreamFailureState | null>(null);
   const [inspectedCitation, setInspectedCitation] = useState<InspectedCitation | null>(null);
@@ -340,6 +350,7 @@ export function ChatWorkspace() {
                         requestKey: event.data.requestId,
                         jobId: event.data.jobId,
                         validationStatus: "PASSED",
+                        referenceFileName: null,
                         isProcedural: event.data.isProcedural,
                         sources: event.data.sources.map((source) => ({
                           ...source,
@@ -366,6 +377,7 @@ export function ChatWorkspace() {
                         requestKey: event.data.requestId,
                         jobId: event.data.jobId,
                         validationStatus: "NO_EVIDENCE",
+                        referenceFileName: null,
                         isProcedural: false,
                         sources: [],
                         timings: event.data.timings,
@@ -382,6 +394,7 @@ export function ChatWorkspace() {
                     .at(-1);
                   setStreamFailure({
                     question: lastUserMessage?.content ?? "",
+                    reference: null,
                     errorCode: event.data.errorCode,
                     message: event.data.message,
                     retryable: event.data.retryable,
@@ -496,9 +509,45 @@ export function ChatWorkspace() {
     }
   }
 
-  async function submitQuestion(rawQuestion: string) {
+  async function attachReferenceFile(file: File) {
+    referenceAbortRef.current?.abort();
+    const controller = new AbortController();
+    referenceAbortRef.current = controller;
+    setAttachingReference(true);
+    setReferenceError(null);
+    try {
+      const extracted = await extractChatReference(file, controller.signal);
+      if (!controller.signal.aborted) setReference(extracted);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (error instanceof Error && error.message === "UNAUTHENTICATED") {
+        clearChatSessionState();
+        return;
+      }
+      setReference(null);
+      setReferenceError(error instanceof Error ? error.message : "Unable to read this file.");
+    } finally {
+      if (referenceAbortRef.current === controller) {
+        referenceAbortRef.current = null;
+        setAttachingReference(false);
+      }
+    }
+  }
+
+  function clearReference() {
+    referenceAbortRef.current?.abort();
+    referenceAbortRef.current = null;
+    setAttachingReference(false);
+    setReference(null);
+    setReferenceError(null);
+  }
+
+  async function submitQuestion(
+    rawQuestion: string,
+    turnReference: ChatReferenceExtraction | null = reference,
+  ) {
     const trimmed = rawQuestion.trim();
-    if (!trimmed || submitting || loadingHistory) return;
+    if (!trimmed || submitting || loadingHistory || attachingReference) return;
 
     const requestSeq = ++selectionSeqRef.current;
     streamAbortRef.current?.abort();
@@ -518,6 +567,8 @@ export function ChatWorkspace() {
     setStreamFailure(null);
     setHistoryError(null);
     setQuestionInput("");
+    setReference(null);
+    setReferenceError(null);
     setMetrics({ firstProgressMs: null, firstAnswerMs: null, completedMs: null });
 
     setMessages((previous) => [
@@ -529,6 +580,7 @@ export function ChatWorkspace() {
         requestKey,
         jobId: null,
         validationStatus: "USER_INPUT",
+        referenceFileName: turnReference?.fileName ?? null,
         isProcedural: false,
         sources: [],
         timings: null,
@@ -587,6 +639,7 @@ export function ChatWorkspace() {
               requestKey: event.data.requestId,
               jobId: event.data.jobId,
               validationStatus: "PASSED",
+              referenceFileName: null,
               isProcedural: event.data.isProcedural,
               sources: event.data.sources.map((source) => ({
                 ...source,
@@ -622,6 +675,7 @@ export function ChatWorkspace() {
               requestKey: event.data.requestId,
               jobId: event.data.jobId,
               validationStatus: "NO_EVIDENCE",
+              referenceFileName: null,
               isProcedural: false,
               sources: [],
               timings: event.data.timings,
@@ -643,6 +697,7 @@ export function ChatWorkspace() {
         syncConversationListItem(event.data.conversationId);
         setStreamFailure({
           question: trimmed,
+          reference: turnReference,
           errorCode: event.data.errorCode,
           message: event.data.message,
           retryable: event.data.retryable,
@@ -657,6 +712,9 @@ export function ChatWorkspace() {
           ...(conversationId ? { conversationId } : {}),
           requestKey,
           question: trimmed,
+          ...(turnReference
+            ? { reference: { fileName: turnReference.fileName, text: turnReference.text } }
+            : {}),
         },
         handleSseEvent,
         controller.signal,
@@ -669,6 +727,7 @@ export function ChatWorkspace() {
       }
       setStreamFailure({
         question: trimmed,
+        reference: turnReference,
         errorCode: "CHAT_STREAM_INTERRUPTED",
         message:
           error instanceof Error
@@ -987,6 +1046,15 @@ export function ChatWorkspace() {
                         className="flex justify-end"
                       >
                         <div className="max-w-[90%] bg-primary px-5 py-3.5 text-sm leading-relaxed text-primary-foreground sm:max-w-xl">
+                          {message.referenceFileName && (
+                            <p
+                              data-testid="chat-message-reference"
+                              className="mb-2 flex items-center gap-1.5 text-xs text-primary-foreground/80"
+                            >
+                              <Paperclip className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                              <span className="break-all">{message.referenceFileName}</span>
+                            </p>
+                          )}
                           <p className="whitespace-pre-wrap break-words">{message.content}</p>
                         </div>
                       </article>
@@ -1153,7 +1221,7 @@ export function ChatWorkspace() {
                       <div className="mt-3">
                         <button
                           type="button"
-                          onClick={() => void submitQuestion(streamFailure.question)}
+                          onClick={() => void submitQuestion(streamFailure.question, streamFailure.reference)}
                           className={buttonClass(
                             "secondary",
                             "default",
@@ -1289,7 +1357,67 @@ export function ChatWorkspace() {
               <label htmlFor="chat-question-input" className="sr-only">
                 Ask an SOP question
               </label>
+              {(reference || attachingReference || referenceError) && (
+                <div data-testid="chat-reference-status" className="space-y-1">
+                  {attachingReference && (
+                    <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" strokeWidth={1.75} aria-hidden="true" />
+                      <span>Reading attached file...</span>
+                    </p>
+                  )}
+                  {reference && !attachingReference && (
+                    <div className="flex items-center justify-between gap-2 border border-border bg-muted px-3 py-2 text-xs">
+                      <span className="flex min-w-0 items-center gap-1.5 text-foreground">
+                        <Paperclip className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                        <span data-testid="chat-reference-name" className="truncate font-semibold">
+                          {reference.fileName}
+                        </span>
+                        {reference.truncated && (
+                          <span className="shrink-0 text-muted-foreground">(first part only)</span>
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={clearReference}
+                        aria-label={`Remove attached file ${reference.fileName}`}
+                        className="cp-control inline-flex shrink-0 cursor-pointer items-center text-muted-foreground hover:text-foreground"
+                      >
+                        <X className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
+                      </button>
+                    </div>
+                  )}
+                  {referenceError && (
+                    <p role="alert" className="text-xs text-[#991b1b]">
+                      {referenceError}
+                    </p>
+                  )}
+                </div>
+              )}
               <div className="flex items-stretch border border-border bg-card">
+                <input
+                  ref={referenceInputRef}
+                  id="chat-reference-input"
+                  type="file"
+                  accept={chatReferenceAcceptedExtensions.join(",")}
+                  className="sr-only"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = "";
+                    if (file) void attachReferenceFile(file);
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => referenceInputRef.current?.click()}
+                  disabled={submitting || loadingHistory || attachingReference}
+                  aria-label="Attach a reference file"
+                  title="Attach a reference file (PDF, DOCX, TXT, MD). It helps find the right SOP; answers still come only from verified SOPs."
+                  className="cp-control inline-flex min-h-12 shrink-0 cursor-pointer items-center border-r border-border px-3 text-muted-foreground hover:text-foreground disabled:cursor-not-allowed disabled:text-[#c4c3be]"
+                >
+                  <Paperclip className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                </button>
                 <textarea
                   id="chat-question-input"
                   name="question"
@@ -1309,7 +1437,12 @@ export function ChatWorkspace() {
                 />
                 <button
                   type="submit"
-                  disabled={submitting || loadingHistory || questionInput.trim().length === 0}
+                  disabled={
+                    submitting ||
+                    loadingHistory ||
+                    attachingReference ||
+                    questionInput.trim().length === 0
+                  }
                   className="cp-control inline-flex min-h-12 shrink-0 cursor-pointer items-center gap-1.5 border-l border-border bg-primary px-6 text-sm font-bold text-primary-foreground hover:bg-[#262626] disabled:cursor-not-allowed disabled:bg-[#e5e4df] disabled:text-muted-foreground"
                 >
                   {submitting ? (
@@ -1323,7 +1456,7 @@ export function ChatWorkspace() {
                 </button>
               </div>
               <p className="text-center text-[11px] text-muted-foreground">
-                Enter to send · Shift + Enter for a new line
+                Enter to send · Shift + Enter for a new line · Attached files help find the SOP; answers cite verified SOPs only
               </p>
             </div>
           </form>

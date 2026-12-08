@@ -336,6 +336,14 @@ export async function createChatTurn(
       JSON.stringify({
         conversationId: parsed.data.conversationId ?? null,
         question: parsed.data.question,
+        ...(parsed.data.reference
+          ? {
+              reference: {
+                fileName: parsed.data.reference.fileName,
+                textSha256: createHash("sha256").update(parsed.data.reference.text).digest("hex"),
+              },
+            }
+          : {}),
       }),
     )
     .digest("hex");
@@ -511,6 +519,8 @@ export async function createChatTurn(
         jobId: createdJob.id,
         validationStatus: "USER_INPUT",
         isProcedural: false,
+        referenceFileName: parsed.data.reference?.fileName ?? null,
+        referenceText: parsed.data.reference?.text ?? null,
       })
       .returning({ id: chatMessages.id });
 
@@ -641,7 +651,18 @@ export async function getOwnedConversation(
     if (!conversation) throw new AuthFailure("NOT_FOUND", 404);
 
     const rows = await transaction
-      .select()
+      .select({
+        id: chatMessages.id,
+        role: chatMessages.role,
+        content: chatMessages.content,
+        requestKey: chatMessages.requestKey,
+        jobId: chatMessages.jobId,
+        validationStatus: chatMessages.validationStatus,
+        isProcedural: chatMessages.isProcedural,
+        referenceFileName: chatMessages.referenceFileName,
+        timings: chatMessages.timings,
+        createdAt: chatMessages.createdAt,
+      })
       .from(chatMessages)
       .where(
         and(
@@ -731,6 +752,7 @@ export async function getOwnedConversation(
       requestKey: row.requestKey,
       jobId: row.jobId,
       validationStatus: row.validationStatus,
+      referenceFileName: row.referenceFileName,
       isProcedural: row.isProcedural,
       sources: sourcesByMessageId.get(row.id) ?? [],
       timings: row.timings ?? null,
@@ -937,6 +959,7 @@ export async function retrieveChatStage(
       .select({
         id: chatMessages.id,
         content: chatMessages.content,
+        referenceText: chatMessages.referenceText,
         createdAt: chatMessages.createdAt,
       })
       .from(chatMessages)
@@ -980,6 +1003,8 @@ export async function retrieveChatStage(
       jobId: job.id,
       attemptId: job.attemptId,
       question: userMessage.content,
+      // The attachment shapes the search query only; answers stay grounded in ACTIVE SOP passages.
+      referenceText: userMessage.referenceText,
       history,
     };
   });
@@ -993,7 +1018,11 @@ export async function retrieveChatStage(
   let retrievalResult;
   try {
     retrievalResult = await retrieveEvidence(
-      { question: prep.question, history: prep.history },
+      {
+        question: prep.question,
+        history: prep.history,
+        ...(prep.referenceText ? { referenceText: prep.referenceText } : {}),
+      },
       {
         database,
         env,
