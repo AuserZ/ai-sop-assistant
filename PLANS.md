@@ -43,6 +43,7 @@ Default execution order is S01–S16. Each sprint depends on the VERIFIED predec
 | S19 | Remove Flagged review items panel and orphaned issue-count copy from verification/document UI | 5 (Enhancement, user-authorized 3 Dec 2026) | ENH-VER-1–4; D3, U4, ADR 17 | IMPLEMENTED (E2E/CI/Security pending) | [S19.md](docs/verification/S19.md) |
 | S20 | SOP document versioning and replacement (`Update SOP` + read-only previous-version dropdown) | 5 (P1 `D6`, user-authorized 3 Dec 2026) | D6, D6-1–D6-6; D1–D5, C2, U4, ADR 17 | IMPLEMENTED (DB/E2E/CI/Security pending) | [S20.md](docs/verification/S20.md) |
 | S21 | Chat reference attachment (file shapes the SOP search query only; answers stay ACTIVE-SOP-grounded) | 5 (Enhancement, user-authorized 8 Dec 2026) | ENH-CHAT-REF-1–5; C2–C5, ADR 10/12/23 | IMPLEMENTED (DB/E2E/QA/CI/Security pending) | [S21.md](docs/verification/S21.md) |
+| S22 | Chat attachments: Office files, images and scanned PDFs (vision description; file never stored) | 5 (Enhancement, user-authorized 9 Dec 2026) | ENH-CHAT-REF-6–9; C2–C5 | IMPLEMENTED (E2E/QA/CI/Security pending) | [S22.md](docs/verification/S22.md) |
 
 ## Definition of done — applies to every sprint
 
@@ -317,6 +318,9 @@ Verify after development:
 
 ### S21 — chat reference attachment (question context only)
 **Status:** `IMPLEMENTED` (user-authorized 8 Dec 2026, option "Upload as question context"; local checks PASS; `test:db`, E2E, QA, Security and hosted CI pending). **Mapping:** `ENH-CHAT-REF-1`–`5`, preserving `C2`–`C5`. Details and open gates (company approval for sending attachment text to OpenAI, retention) in [S21.md](docs/verification/S21.md).
+
+### S22 — Office, image and scanned PDF chat attachments
+**Status:** `IMPLEMENTED` (user-authorized 9 Dec 2026; user confirmed `gpt-6-luna` for all roles, privacy approval for sending attachment images/text to OpenAI, 5 MB limit, and that files are not kept). **Mapping:** `ENH-CHAT-REF-6`–`9`, preserving `C2`–`C5`. Details in [S22.md](docs/verification/S22.md).
 
 ## Requirement map
 

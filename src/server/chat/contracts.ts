@@ -19,9 +19,28 @@ export const chatReferenceBounds = {
   maximumTextChars: retrievalDefaults.maxReferenceTextChars,
   maximumFileNameChars: 200,
   maximumPdfPages: 30,
+  maximumOfficePages: 30,
+  maximumScannedPdfPagesForVision: 5,
+  scannedPdfMinimumTextChars: 20,
+  scannedPdfRenderDpi: 100,
+  maximumRenderedPageBytes: 4_000_000,
 } as const;
 
-export const chatReferenceFileKinds = ["pdf", "docx", "txt", "md"] as const;
+export const chatReferenceFileKinds = [
+  "pdf",
+  "docx",
+  "txt",
+  "md",
+  "doc",
+  "xls",
+  "xlsx",
+  "ppt",
+  "pptx",
+  "png",
+  "jpg",
+  "jpeg",
+  "webp",
+] as const;
 
 export type ChatReferenceFileKind = (typeof chatReferenceFileKinds)[number];
 

@@ -27,6 +27,8 @@ assert.deepEqual(dockerignoreLines, ["**", "!Dockerfile", "!server.py"]);
 const dockerfile = sources.Dockerfile.text;
 assert.match(dockerfile, /^FROM python:3\.11\.18-slim-bookworm@sha256:[0-9a-f]{64}$/m);
 assert.match(dockerfile, /libreoffice-writer/);
+assert.match(dockerfile, /libreoffice-calc/);
+assert.match(dockerfile, /libreoffice-impress/);
 assert.match(dockerfile, /fonts-liberation/);
 assert.match(dockerfile, /poppler-utils/);
 assert.match(dockerfile, /\/opt\/conversion\/server\.py/);
@@ -45,6 +47,8 @@ for (const requiredToken of [
   '"/convert/docx-to-pdf"',
   '"/pdf/inspect-and-extract"',
   '"/pdf/render-page"',
+  '"/convert/office-to-text"',
+  "OLE2_MAGIC",
   "start_new_session=True",
   "signal.SIGKILL",
   "def log_message",
@@ -114,7 +118,7 @@ const versionOutput = await runContainer("soffice-version", null, ["--version"])
 assert.match(versionOutput, /LibreOffice/i);
 
 const probeScript = [
-  "import io, json, py_compile, threading, urllib.error, urllib.request, zipfile",
+  "import io, json, os, py_compile, subprocess, tempfile, threading, urllib.error, urllib.request, zipfile",
   "py_compile.compile('/opt/conversion/server.py', cfile='/tmp/server.pyc', doraise=True)",
   "import sys; sys.path.insert(0, '/opt/conversion')",
   "import server",
@@ -158,22 +162,38 @@ const probeScript = [
   "    assert (resp.headers.get('Content-Type') or '').startswith('image/png')",
   "    png_bytes = resp.read()",
   "  assert png_bytes.startswith(b'\\x89PNG\\r\\n\\x1a\\n') and 100 < len(png_bytes) <= 4_000_000",
-  "  print(json.dumps({'result': 'PASS', 'health': health['status'], 'invalidPdfCode': bad_body['code'], 'pdfBytes': len(pdf_bytes), 'pageCount': extracted['pageCount'], 'pngBytes': len(png_bytes)}))",
+  "  sheet_dir = tempfile.mkdtemp()",
+  "  with open(os.path.join(sheet_dir, 'sheet.csv'), 'w', encoding='utf-8') as csv_file:",
+  "    csv_file.write('Gauge,Reading\\nPG-4 SYNTHETIC,2.5 bar\\n')",
+  "  subprocess.run(['soffice', f'-env:UserInstallation=file://{sheet_dir}/profile', '--headless', '--convert-to', 'xlsx', '--outdir', sheet_dir, os.path.join(sheet_dir, 'sheet.csv')], check=True, timeout=60, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)",
+  "  xlsx_bytes = open(os.path.join(sheet_dir, 'sheet.xlsx'), 'rb').read()",
+  "  office_req = urllib.request.Request(f'http://127.0.0.1:{port}/convert/office-to-text', data=xlsx_bytes, headers={'Content-Type': 'application/octet-stream', 'X-Office-Format': 'xlsx', 'X-Max-Pages': '5'})",
+  "  with urllib.request.urlopen(office_req, timeout=90) as resp:",
+  "    office = json.loads(resp.read().decode('utf-8'))",
+  "  assert office['result'] == 'PASS' and 'PG-4 SYNTHETIC' in office['text'] and office['pagesExtracted'] <= 5",
+  "  mismatch_req = urllib.request.Request(f'http://127.0.0.1:{port}/convert/office-to-text', data=xlsx_bytes, headers={'Content-Type': 'application/octet-stream', 'X-Office-Format': 'xls'})",
+  "  try:",
+  "    urllib.request.urlopen(mismatch_req, timeout=10)",
+  "    raise AssertionError('Expected 422')",
+  "  except urllib.error.HTTPError as err:",
+  "    assert err.code == 422 and json.loads(err.read().decode('utf-8'))['code'] == 'CONVERSION_INVALID_INPUT'",
+  "  print(json.dumps({'result': 'PASS', 'health': health['status'], 'invalidPdfCode': bad_body['code'], 'pdfBytes': len(pdf_bytes), 'pageCount': extracted['pageCount'], 'pngBytes': len(png_bytes), 'officeTextChars': len(office['text'])}))",
   "finally:",
   "  httpd.shutdown(); httpd.server_close()",
 ].join("\n");
 
-const probeOutput = JSON.parse(await runContainer("http-probe", "python3", ["-c", probeScript], 90_000));
+const probeOutput = JSON.parse(await runContainer("http-probe", "python3", ["-c", probeScript], 240_000));
 assert.equal(probeOutput.result, "PASS");
 assert.equal(probeOutput.pageCount, 1);
 assert.ok(probeOutput.pdfBytes > 100);
 assert.ok(probeOutput.pngBytes > 100);
+assert.ok(probeOutput.officeTextChars > 0);
 
 console.log(JSON.stringify({
   result: "PASS",
   mode: "docker",
   imageId: imageMetadata.Id,
-  checks: [...staticChecks, "soffice-version", "http-healthz-invalid-pdf-docx-convert-extract-render"],
+  checks: [...staticChecks, "soffice-version", "http-healthz-invalid-pdf-docx-convert-extract-render-office-text"],
   probe: probeOutput,
   ownedContainersRemoved,
   sources: sourceNames.map((name) => ({ name, sha256: sources[name].sha256 })),

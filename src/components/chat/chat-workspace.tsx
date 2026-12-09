@@ -1413,7 +1413,7 @@ export function ChatWorkspace() {
                   onClick={() => referenceInputRef.current?.click()}
                   disabled={submitting || loadingHistory || attachingReference}
                   aria-label="Attach a reference file"
-                  title="Attach a reference file (PDF, DOCX, TXT, MD). It helps find the right SOP; answers still come only from verified SOPs."
+                  title="Attach a reference file or image (PDF, Word, Excel, PowerPoint, TXT, MD, PNG, JPG, WEBP; max 5 MB). It helps find the right SOP; answers still come only from verified SOPs."
                   className="cp-control inline-flex min-h-12 shrink-0 cursor-pointer items-center border-r border-border px-3 text-muted-foreground hover:text-foreground disabled:cursor-not-allowed disabled:text-[#c4c3be]"
                 >
                   <Paperclip className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />

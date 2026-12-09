@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { z } from "zod";
 import type { DocumentStorage } from "../documents/storage";
 import { conversionWorkerUrl, paddleOcrUrl } from "./config";
 import {
@@ -610,10 +611,12 @@ export async function extractDocumentContent(input: {
 }
 
 /** Native text layer only (no OCR); used for transient chat reference attachments, never for SOP evidence. */
+export type PdfNativeTextResult = { text: string; pageCount: number };
+
 export async function extractPdfNativeText(
   bytes: Buffer,
   options: { maximumPages: number; fetchImpl?: typeof fetch; env?: Environment; signal?: AbortSignal },
-): Promise<string> {
+): Promise<PdfNativeTextResult> {
   if (!isPdfHeader(bytes)) throw new IngestionStageError("PDF_INSPECT_INVALID", false, 422);
   const response = await fetchWorkerResponse(
     `${conversionWorkerUrl(options.env)}/pdf/inspect-and-extract`,
@@ -631,9 +634,78 @@ export async function extractPdfNativeText(
   if (!inspected.success || inspected.data.pageCount > options.maximumPages) {
     throw new IngestionStageError("PDF_INSPECT_INVALID", false, 422);
   }
-  return [...inspected.data.pages]
+  const text = [...inspected.data.pages]
     .sort((left, right) => left.pageIndex - right.pageIndex)
     .map((page) => normalizeExtractedText(page.nativeText))
-    .filter((text) => text.length > 0)
+    .filter((pageText) => pageText.length > 0)
     .join("\n\n");
+  return { text, pageCount: inspected.data.pageCount };
+}
+
+export async function renderPdfPagePng(
+  bytes: Buffer,
+  pageIndex: number,
+  options: { dpi: number; maximumBytes: number; fetchImpl?: typeof fetch; env?: Environment; signal?: AbortSignal },
+): Promise<Buffer> {
+  if (!isPdfHeader(bytes)) throw new IngestionStageError("PDF_RENDER_FAILED", false, 422);
+  const response = await fetchWorkerResponse(
+    `${conversionWorkerUrl(options.env)}/pdf/render-page?page=${pageIndex}&dpi=${options.dpi}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/pdf" },
+      body: new Uint8Array(bytes),
+    },
+    ingestionLimits.pdfRenderTimeoutMilliseconds,
+    "PDF_RENDER",
+    options.fetchImpl ?? fetch,
+    options.signal,
+  );
+  const pngBytes = await readBoundedResponseBytes(response, options.maximumBytes, "PDF_RENDER_FAILED");
+  if (!isPngHeader(pngBytes)) throw new IngestionStageError("PDF_RENDER_FAILED", false, 422);
+  return pngBytes;
+}
+
+export const officeTextFormats = ["doc", "xls", "xlsx", "ppt", "pptx"] as const;
+export type OfficeTextFormat = (typeof officeTextFormats)[number];
+
+const officeTextResponseSchema = z.object({
+  result: z.literal("PASS"),
+  pageCount: z.number().int().min(1),
+  pagesExtracted: z.number().int().min(1),
+  text: z.string(),
+});
+
+export type OfficeTextResult = { text: string; pageCount: number; pagesExtracted: number };
+
+/** Converts a legacy or OOXML Office file to plain text inside the isolated conversion worker. */
+export async function extractOfficeText(
+  bytes: Buffer,
+  format: OfficeTextFormat,
+  options: { maximumPages: number; fetchImpl?: typeof fetch; env?: Environment; signal?: AbortSignal },
+): Promise<OfficeTextResult> {
+  const response = await fetchWorkerResponse(
+    `${conversionWorkerUrl(options.env)}/convert/office-to-text`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "X-Office-Format": format,
+        "X-Max-Pages": String(options.maximumPages),
+      },
+      body: new Uint8Array(bytes),
+    },
+    ingestionLimits.conversionTimeoutMilliseconds,
+    "OFFICE_CONVERSION",
+    options.fetchImpl ?? fetch,
+    options.signal,
+  );
+  const converted = officeTextResponseSchema.safeParse(await response.json().catch(() => null));
+  if (!converted.success || converted.data.pagesExtracted > options.maximumPages) {
+    throw new IngestionStageError("OFFICE_CONVERSION_FAILED", false, 422);
+  }
+  return {
+    text: normalizeExtractedText(converted.data.text),
+    pageCount: converted.data.pageCount,
+    pagesExtracted: converted.data.pagesExtracted,
+  };
 }
